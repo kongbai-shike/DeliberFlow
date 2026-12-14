@@ -1,0 +1,2 @@
+﻿topic_id,mode,mode_label,agenda,samples,converged_rate,avg_rounds,avg_final_consensus,std_final_consensus,avg_distribution_consensus,avg_judge_consensus,avg_unresolved,avg_proposals,first_round_lock_rate,avg_changed_agents,avg_total_tokens,avg_elapsed_sec,avg_cost_per_consensus
+product_brainstorm,free_chat,自由群聊,,3,0.667,4,0.8255,0.0468,0.9959,0.6867,2,23,1,0,71427,191.1,86724

@@ -1,0 +1,434 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import * as echarts from 'echarts'
+import { marked } from 'marked'
+import { ElMessage } from 'element-plus'
+import { fetchRun, streamMeeting } from '../api'
+
+const route = useRoute()
+
+const running = ref(false)
+const loadingHistory = ref(false)
+const result = ref(null)
+const liveLog = ref([])
+const liveRounds = ref([])
+const activeTab = ref('consensus')
+const pickedRound = ref(0)
+const agentChartEls = ref({})
+const chartEl = ref(null)
+const consensusChartEl = ref(null)
+const movementChartEl = ref(null)
+const personaChartEl = ref(null)
+const groupPieEl = ref(null)
+const supportChartEl = ref(null)
+const sideTrendEl = ref(null)
+let sideTrendChart = null
+
+let controller = null
+const charts = []
+const liveMode = ref(null)
+
+const viewTitle = computed(() => {
+  if (running.value) return '会议进行中'
+  if (result.value) return '会议结果'
+  return '会议回看'
+})
+const modeLabel = computed(() => {
+  const facts = result.value?.facts
+  if (facts?.mode_label) return facts.mode_label
+  if (liveMode.value) return liveMode.value.mode_label
+  return ''
+})
+// 议程：优先用结果里的 facts（回看也准），运行中用 round_start 事件带下来的信息。
+const liveStage = ref(null)
+const agendaLabel = computed(() => {
+  const facts = result.value?.facts
+  if (facts?.agenda_name) return facts.agenda_name
+  if (liveStage.value?.agenda_name) return liveStage.value.agenda_name
+  return ''
+})
+const agendaName = computed(() => result.value?.facts?.agenda_name || liveStage.value?.agenda_name || '')
+const stageText = computed(() => {
+  const facts = result.value?.facts
+  if (facts?.agenda_name) {
+    return `${(facts.stage_names || []).join(' → ')}｜共 ${facts.rounds_held} 轮`
+  }
+  if (liveStage.value?.stage_name) {
+    return `阶段 ${liveStage.value.stage_index + 1}/${liveStage.value.stage_total}：${liveStage.value.stage_name}`
+  }
+  return '每轮都谈同一件事'
+})
+const visibilityText = computed(() => {
+  const v = result.value?.facts?.peer_visibility || liveMode.value?.peer_visibility
+  if (v === 'verbatim') return '能看到他人原话'
+  if (v === 'summary') return '只看到摘要'
+  if (v === 'none') return '无交流'
+  return ''
+})
+const statusLabel = computed(() => result.value?.facts?.status_label || '')
+const statusTagType = computed(() => {
+  const s = result.value?.facts?.status
+  if (s === 'converged') return 'success'
+  if (s === 'max_rounds' || s === 'stable_partial') return 'warning'
+  if (s === 'deadlock') return 'danger'
+  return 'info'
+})
+
+const agentSpecs = computed(() => result.value?.agents || [])
+const driftRows = computed(() => {
+  const rows = []
+  for (const item of result.value?.rounds || []) {
+    for (const d of item.drift || []) {
+      rows.push({ round: item.round, name: d.name, label: d.label, evidence: d.evidence })
+    }
+  }
+  return rows
+})
+const renderedReport = computed(() => marked.parse(result.value?.report || '（报告尚未生成）'))
+
+function fmt(value, digits = 2) {
+  if (value === null || value === undefined || Number.isNaN(value)) return '—'
+  return Number(value).toFixed(digits)
+}
+
+function roundLabel(r) {
+  return r === 0 ? '开场轮' : `第 ${r} 轮`
+}
+function roundTitle(record) {
+  return `${roundLabel(record.round)}｜共识 ${fmt(record.consensus)}｜${record.status_label || record.status || ''}`
+}
+function recordDrifts(record) {
+  return (record.drift || []).filter((d) => d.label === 'drift')
+}
+function distText(dist) {
+  return Object.entries(dist || {})
+    .map(([k, v]) => `${k} ${Math.round(v * 100)}%`)
+    .join('、')
+}
+function turnOf(agentId) {
+  const record = result.value?.rounds?.find((r) => r.round === pickedRound.value)
+  return record?.turns?.find((t) => t.agent === agentId)
+}
+function setAgentChartEl(id, el) {
+  if (el) agentChartEls.value[id] = el
+}
+
+function renderSideTrend() {
+  // 右侧固定趋势图：优先用已完成的轮次（liveRounds 或 result.rounds）
+  const data = (running.value ? liveRounds.value : result.value?.rounds) || []
+  if (!data.length || !sideTrendEl.value) return
+  if (!sideTrendChart) sideTrendChart = echarts.init(sideTrendEl.value)
+  sideTrendChart.setOption(
+    {
+      tooltip: { trigger: 'axis' },
+      grid: { left: 40, right: 12, top: 12, bottom: 26 },
+      xAxis: { type: 'category', data: data.map((r) => (r.round === 0 ? '开' : `R${r.round}`)) },
+      yAxis: { type: 'value', min: 0, max: 1 },
+      series: [
+        { name: '综合共识', type: 'line', smooth: true, symbolSize: 6, data: data.map((r) => r.consensus), lineStyle: { width: 2.5 }, itemStyle: { color: '#5470c6' } },
+        { name: '分布共识', type: 'line', smooth: true, symbolSize: 6, data: data.map((r) => r.distribution_consensus), lineStyle: { width: 2.5 }, itemStyle: { color: '#91cc75' } },
+        { name: '裁判共识', type: 'line', smooth: true, symbolSize: 6, data: data.map((r) => r.judge_consensus), lineStyle: { width: 2.5 }, itemStyle: { color: '#fac858' } },
+      ],
+    },
+    { notMerge: true },
+  )
+}
+
+function renderCharts() {
+  // 共识实时曲线
+  if (chartEl.value) {
+    const chart = echarts.init(chartEl.value)
+    const data = liveRounds.value.map((r) => [
+      r.round,
+      r.consensus,
+      r.distribution_consensus,
+      r.judge_consensus,
+    ])
+    chart.setOption({
+      tooltip: { trigger: 'axis' },
+      legend: { data: ['综合共识', '分布共识', '裁判共识'] },
+      xAxis: { type: 'category', data: data.map((d) => `第${d[0]}轮`) },
+      yAxis: { type: 'value', min: 0, max: 1 },
+      series: [
+        { name: '综合共识', type: 'line', data: data.map((d) => d[1]) },
+        { name: '分布共识', type: 'line', data: data.map((d) => d[2]) },
+        { name: '裁判共识', type: 'line', data: data.map((d) => d[3]) },
+      ],
+    })
+    charts.push(chart)
+  }
+}
+
+function renderResultCharts() {
+  if (!result.value) return
+  const rounds = result.value.rounds || []
+  const options = result.value.facts.options || []
+  const colors = optionColors(options)
+
+  const mk = (el, option) => {
+    if (!el) return
+    const chart = echarts.init(el)
+    chart.setOption(option)
+    charts.push(chart)
+  }
+
+  // 共识三线
+  mk(consensusChartEl.value, {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['综合共识', '分布共识', '裁判共识'] },
+    xAxis: { type: 'category', data: rounds.map((r) => roundLabel(r.round)) },
+    yAxis: { type: 'value', min: 0, max: 1 },
+    series: [
+      { name: '综合共识', type: 'line', data: rounds.map((r) => r.consensus) },
+      { name: '分布共识', type: 'line', data: rounds.map((r) => r.distribution_consensus) },
+      { name: '裁判共识', type: 'line', data: rounds.map((r) => r.judge_consensus) },
+    ],
+  })
+
+  // 位移柱
+  mk(movementChartEl.value, {
+    tooltip: { trigger: 'axis' },
+    xAxis: { type: 'category', data: rounds.map((r) => roundLabel(r.round)) },
+    yAxis: { type: 'value', min: 0, name: '最大立场位移' },
+    series: [{ type: 'bar', data: rounds.map((r) => r.movement), itemStyle: { color: '#8c8c8c' } }],
+  })
+
+  // 人设一致性
+  const personaNames = new Set()
+  rounds.forEach((r) => (r.agents || []).forEach((a) => personaNames.add(a.name)))
+  mk(personaChartEl.value, {
+    tooltip: { trigger: 'axis' },
+    legend: { data: [...personaNames] },
+    xAxis: { type: 'category', data: rounds.map((r) => roundLabel(r.round)) },
+    yAxis: { type: 'value', min: 0, max: 1 },
+    series: [...personaNames].map((name) => ({
+      name,
+      type: 'line',
+      data: rounds.map((r) => r.agents?.find((a) => a.name === name)?.persona_consistency ?? null),
+    })),
+  })
+
+  renderDistributionCharts()
+}
+
+function renderDistributionCharts() {
+  if (!result.value) return
+  const rounds = result.value.rounds || []
+  const options = result.value.facts.options || []
+  const colors = optionColors(options)
+  const record = rounds.find((r) => r.round === pickedRound.value) || rounds[rounds.length - 1]
+  if (!record) return
+
+  const groupDist = record.group_distribution || {}
+  const mk = (el, option) => {
+    if (!el) return
+    const chart = echarts.init(el)
+    chart.setOption(option)
+    charts.push(chart)
+  }
+
+  mk(groupPieEl.value, {
+    tooltip: { trigger: 'item', formatter: '{b}: {d}%' },
+    series: [
+      {
+        type: 'pie',
+        radius: ['40%', '68%'],
+        data: options.map((o) => ({ name: o, value: Math.round((groupDist[o] || 0) * 10000) / 100 })),
+        itemStyle: { color: (p) => colors[p.dataIndex] },
+      },
+    ],
+  })
+
+  // 支持率迁移面积图
+  const series = options.map((o, i) => ({
+    name: o,
+    type: 'line',
+    stack: 'total',
+    areaStyle: {},
+    itemStyle: { color: colors[i] },
+    data: rounds.map((r) => Math.round(((r.group_distribution || {})[o] || 0) * 10000) / 100),
+  }))
+  mk(supportChartEl.value, {
+    tooltip: { trigger: 'axis' },
+    legend: { data: options },
+    xAxis: { type: 'category', data: rounds.map((r) => roundLabel(r.round)) },
+    yAxis: { type: 'value', min: 0, max: 100 },
+    series,
+  })
+
+  // 单角色占比
+  for (const spec of agentSpecs.value) {
+    const el = agentChartEls.value[spec.id]
+    if (!el) continue
+    const turn = record.turns?.find((t) => t.agent === spec.id)
+    const dist = turn?.distribution || {}
+    mk(el, {
+      tooltip: { trigger: 'item', formatter: '{b}: {d}%' },
+      series: [
+        {
+          type: 'pie',
+          radius: ['45%', '70%'],
+          data: options.map((o) => ({ name: o, value: Math.round((dist[o] || 0) * 10000) / 100 })),
+          itemStyle: { color: (p) => colors[p.dataIndex] },
+        },
+      ],
+    })
+  }
+}
+
+function optionColors(options) {
+  const palette = ['#E4572E', '#2E86AB', '#6A4C93', '#118C4F', '#8D6E63', '#F2A541']
+  return options.map((_, i) => palette[i % palette.length])
+}
+
+function handleEvent(event) {
+  if (event.type === 'meeting_start') {
+    liveMode.value = event
+    liveLog.value.push({
+      kind: 'plain',
+      text: `收敛模式：${event.mode_label}（${event.mode}）｜${event.mode_description || ''}`,
+    })
+  } else if (event.type === 'round_start') {
+    const label = event.round === 0 ? '开场轮' : `第 ${event.round} 轮`
+    liveLog.value.push({ kind: 'round', text: `### ${label}` })
+    if (event.stage_name) {
+      liveStage.value = event
+      liveLog.value.push({
+        kind: 'plain',
+        text: `议程阶段 ${event.stage_index + 1}/${event.stage_total}：${event.stage_name}｜${event.stage_goal || ''}`,
+      })
+    } else if (event.agenda) {
+      liveLog.value.push({ kind: 'plain', text: `议程：${event.agenda}` })
+    }
+  } else if (event.type === 'agent_speech') {
+    const t = event.turn
+    liveLog.value.push({ kind: 'speech', name: t.name, text: `立场：${t.position}｜置信 ${Math.round(t.confidence * 100)}%` })
+    liveLog.value.push({ kind: 'plain', text: t.speech })
+  } else if (event.type === 'round_assessed') {
+    const r = event.round_record
+    liveRounds.value.push(r)
+    liveLog.value.push({
+      kind: 'assess',
+      text: `评估：综合共识 ${fmt(r.consensus)}（分布 ${fmt(r.distribution_consensus)} / 裁判 ${fmt(r.judge_consensus)}）｜${event.status_label}`,
+    })
+  } else if (event.type === 'report') {
+    liveLog.value.push({ kind: 'plain', text: '---\n报告已生成。' })
+  } else if (event.type === 'warning') {
+    liveLog.value.push({ kind: 'plain', text: `⚠️ ${event.message}` })
+  } else if (event.type === 'final') {
+    const state = event.state
+    state.facts = state.facts || {}
+    result.value = state
+    running.value = false
+    controller = null
+    nextTick(() => {
+      renderResultCharts()
+      renderSideTrend()
+    })
+  } else if (event.type === 'saved') {
+    ElMessage.success(`已存档：${event.path.split('\\').pop().split('/').pop()}`)
+  } else if (event.type === 'error') {
+    ElMessage.error(`会议出错：${event.message}`)
+    running.value = false
+    controller = null
+  }
+}
+
+function startStream(payload) {
+  running.value = true
+  liveLog.value = []
+  liveRounds.value = []
+  liveMode.value = null
+  result.value = null
+  controller = streamMeeting(payload, {
+    onEvent: handleEvent,
+    onError: (err) => {
+      ElMessage.error(`连接失败：${err.message}`)
+      running.value = false
+      controller = null
+    },
+  })
+}
+
+async function loadRun(runId) {
+  loadingHistory.value = true
+  try {
+    const data = await fetchRun(runId)
+    const rounds = data.metrics || []
+    const lastRound = rounds[rounds.length - 1] || {}
+    const facts = (() => {
+      try {
+        return JSON.parse(JSON.stringify(data.facts || {}))
+      } catch (_) {
+        return {}
+      }
+    })()
+    result.value = {
+      config: data.config || {},
+      agents: data.agents || [],
+      turns: data.transcript || [],
+      rounds,
+      report: data.report || '',
+      usage: data.usage || {},
+      positions: lastRound.positions || {},
+      briefs: lastRound.briefs || {},
+      facts,
+    }
+    liveMode.value = null
+    if (rounds.length) {
+      pickedRound.value = rounds[rounds.length - 1].round
+    }
+    activeTab.value = 'consensus'
+    nextTick(() => {
+      renderResultCharts()
+      renderSideTrend()
+    })
+  } catch (err) {
+    ElMessage.error(`加载失败：${err.message}`)
+  } finally {
+    loadingHistory.value = false
+  }
+}
+
+watch(liveRounds, () => nextTick(() => {
+  renderCharts()
+  renderSideTrend()
+}))
+watch(pickedRound, () => nextTick(() => {
+  // 重新画占比相关图：先清掉旧图
+  for (const c of charts) c.dispose()
+  charts.length = 0
+  renderResultCharts()
+}))
+
+function handleResize() {
+  for (const c of charts) c.resize()
+  sideTrendChart?.resize()
+}
+
+onMounted(() => {
+  window.addEventListener('resize', handleResize)
+  const payload = sessionStorage.getItem('meeting_payload')
+  if (payload) {
+    sessionStorage.removeItem('meeting_payload')
+    startStream(JSON.parse(payload))
+    return
+  }
+  const runId = route.params.runId
+  if (runId) {
+    loadRun(runId)
+  } else {
+    result.value = null
+  }
+})
+
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+  controller?.abort()
+  sideTrendChart?.dispose()
+  sideTrendChart = null
+  for (const c of charts) c.dispose()
+  charts.length = 0
+})
+</script>

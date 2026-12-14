@@ -1,0 +1,180 @@
+/* 设计令牌：这份界面要像一份会议纪要，而不是 AI 产品落地页。
+   三条硬规则：
+   1. 不用渐变、不用投影、不用玻璃拟态 —— 这些都是「一眼 AI」的标记；
+   2. 只有一个强调色（朱砂），其余全部靠墨色阶和 1px 细线分层；
+   3. 数字一律等宽（tabular-nums），共识度、轮数、token 要对齐才有仪表盘的感觉。 */
+
+:root {
+  /* 纸与墨 */
+  --paper: #faf9f6;
+  --surface: #ffffff;
+  --surface-sunken: #f4f2ed;
+  --ink: #1a1a18;
+  --ink-soft: #4a4843;
+  --ink-muted: #645e56;
+  --ink-faint: #767068;
+  /* 细线专用：只画线，不承载文字（对比度 1.65，仅作分隔） */
+  --ink-hairline: #c9c4b8;
+  --rule: #e2ded5;
+  --rule-strong: #c9c4b8;
+
+  /* 强调色：只用于「当前」「结论」「警示」三类信息 */
+  --accent: #8c3a2b;
+  --accent-soft: #f3e9e6;
+  --slate: #2f4858;
+  --slate-soft: #e8edf0;
+  --warn: #9a6a1f;
+  --ok: #3d6b44;
+
+  /* 排版 */
+  --font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
+  --font-sans: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+
+  /* Element Plus 覆盖：把默认的圆角/蓝色/阴影全部压平 */
+  --el-color-primary: #8c3a2b;
+  --el-color-primary-light-3: #a9614f;
+  --el-color-primary-light-5: #c08b7c;
+  --el-color-primary-light-7: #dcc0b7;
+  --el-color-primary-light-9: #f3e9e6;
+  --el-border-radius-base: 2px;
+  --el-border-radius-small: 2px;
+  --el-box-shadow-light: none;
+  --el-box-shadow: none;
+  --el-text-color-primary: #1a1a18;
+  --el-text-color-regular: #4a4843;
+  --el-text-color-secondary: #645e56;
+  --el-text-color-placeholder: #767068;
+  --el-border-color: #e2ded5;
+  --el-border-color-light: #e8e4dc;
+  --el-border-color-lighter: #eeebe4;
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-light: #f4f2ed;
+  --el-font-family: var(--font-sans);
+  --el-font-size-base: 13px;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+/* 小号大写标签：替代「卡片标题」那种笨重表达 */
+.eyebrow {
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  font-family: var(--font-sans);
+  font-weight: 500;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
+}
+
+.rule { height: 1px; background: var(--rule); border: 0; margin: 0; }
+
+/* Element Plus 压平：去掉卡片投影和圆角，让线框说话 */
+.el-card {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border: 1px solid var(--rule) !important;
+  background: var(--surface) !important;
+}
+.el-card__header {
+  border-bottom: 1px solid var(--rule) !important;
+  padding: 10px 14px !important;
+  font-size: 12px !important;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted) !important;
+  font-weight: 500;
+}
+.el-button { border-radius: 2px !important; font-weight: 500; }
+.el-button--primary {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+}
+.el-tag { border-radius: 2px !important; font-weight: 400; }
+.el-table { font-size: 13px; --el-table-border-color: var(--rule); }
+.el-table th.el-table__cell {
+  background: var(--surface-sunken) !important;
+  font-weight: 500 !important;
+  color: var(--ink-muted) !important;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.el-table td.el-table__cell { border-bottom: 1px solid var(--rule) !important; }
+.el-input__wrapper, .el-textarea__inner, .el-select__wrapper {
+  border-radius: 2px !important;
+  box-shadow: 0 0 0 1px var(--rule) inset !important;
+  background: var(--surface) !important;
+}
+.el-input__wrapper.is-focus, .el-textarea__inner:focus, .el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--accent) inset !important;
+}
+.el-radio__input.is-checked .el-radio__inner { background: var(--accent); border-color: var(--accent); }
+.el-radio__input.is-checked + .el-radio__label { color: var(--ink); }
+.el-slider__bar { background: var(--accent); }
+.el-slider__button { border-color: var(--accent); }
+.el-alert { border-radius: 0 !important; border: 1px solid var(--rule); background: var(--surface-sunken) !important; }
+.el-alert__title { font-size: 12.5px !important; color: var(--ink-soft) !important; line-height: 1.65; }
+.el-tabs__item { font-size: 13px; }
+.el-tabs__item.is-active { color: var(--ink) !important; font-weight: 600; }
+.el-tabs__active-bar { background: var(--accent) !important; }
+.el-tabs__nav-wrap::after { background: var(--rule) !important; height: 1px !important; }
+.el-collapse, .el-collapse-item__header, .el-collapse-item__wrap { border-color: var(--rule) !important; }
+.el-collapse-item__header { font-size: 13px; font-weight: 500; }
+
+/* 报告正文：按文档排版，不按卡片排版 */
+.prose { font-size: 14px; line-height: 1.85; color: var(--ink-soft); }
+.prose h2 {
+  font-size: 15px;
+  margin: 26px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--rule);
+}
+.prose h2:first-child { margin-top: 0; }
+.prose h3 { font-size: 13.5px; margin: 18px 0 6px; }
+.prose p { margin: 0 0 10px; }
+.prose ul, .prose ol { margin: 0 0 12px; padding-left: 20px; }
+.prose li { margin-bottom: 5px; }
+.prose strong { color: var(--ink); font-weight: 600; }
+.prose code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--surface-sunken);
+  padding: 1px 4px;
+}
+.prose blockquote {
+  margin: 12px 0;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--rule-strong);
+  color: var(--ink-muted);
+}
+
+/* Element Plus 多选标签：默认文字色 #909399 对比度只有 3.0，正文级信息读不清 */
+.el-select__tags-text { color: var(--ink-soft) !important; }
+.el-tag { color: var(--ink-soft); }
+.el-tag--info { color: var(--ink-soft) !important; background: var(--surface-sunken) !important; border-color: var(--rule) !important; }
+/* 输入框内文字不要用占位符灰 */
+.el-input__inner, .el-textarea__inner { color: var(--ink) !important; }
+/* 滑块数值框 */
+.el-input-number__decrease, .el-input-number__increase { color: var(--ink-muted); }

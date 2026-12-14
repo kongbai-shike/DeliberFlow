@@ -1,0 +1,4 @@
+﻿topic_id,mode,mode_label,agenda,samples,converged_rate,avg_rounds,avg_final_consensus,std_final_consensus,avg_distribution_consensus,avg_judge_consensus,avg_unresolved,avg_proposals,first_round_lock_rate,avg_changed_agents,avg_total_tokens,avg_elapsed_sec,avg_cost_per_consensus
+four_day_week,delphi,同步德尔菲,,3,0.0,4,0.821,0.0226,0.9968,0.6767,4.33,9.33,0.667,1,107054,662.3,130529
+four_day_week,free_chat,自由群聊,,3,0.667,4,0.8744,0.0312,0.9941,0.77,2.33,11,1,0.33,111829,666.1,128115
+four_day_week,vote,投票聚合,,3,1.0,1,0.8364,0.0367,0.9898,0.7078,3,4,1,0,24041,134.5,29062

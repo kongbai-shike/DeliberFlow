@@ -1,0 +1,2 @@
+﻿topic_id,mode,mode_label,agenda,samples,converged_rate,avg_rounds,avg_final_consensus,std_final_consensus,avg_distribution_consensus,avg_judge_consensus,avg_unresolved,avg_proposals,first_round_lock_rate,avg_changed_agents,avg_total_tokens,avg_elapsed_sec,avg_cost_per_consensus
+budget_decision,delphi,同步德尔菲,negotiation,3,1.0,4.67,0.7973,0.011,0.9889,0.6433,3,30.33,1,0,74371,181.3,93362

@@ -1,0 +1,10 @@
+﻿topic_id,mode,mode_label,samples,converged_rate,avg_rounds,avg_final_consensus,std_final_consensus,avg_distribution_consensus,avg_judge_consensus,avg_unresolved,avg_total_tokens,avg_elapsed_sec,avg_cost_per_consensus
+ai_budget,delphi,同步德尔菲,1,0.0,5,0.8039,0.0,0.9943,0.65,3,73709,264.2,91687
+ai_budget,free_chat,自由群聊,1,1.0,4,0.8534,0.0,0.9841,0.74,3,68525,270.7,80300
+ai_budget,vote,投票聚合,1,1.0,1,0.8428,0.0,0.9867,0.72,3,10770,38.8,12778
+four_day_week,delphi,同步德尔菲,1,0.0,5,0.7861,0.0,0.9966,0.62,3,65428,230.2,83235
+four_day_week,free_chat,自由群聊,1,0.0,5,0.916,0.0,0.9989,0.84,5,72115,229.9,78728
+four_day_week,vote,投票聚合,1,0.0,1,0.7707,0.0,0.9901,0.6,3,11757,45.8,15254
+price_war,delphi,同步德尔菲,1,0.0,5,0.7745,0.0,0.9674,0.62,3,69722,264.8,90024
+price_war,free_chat,自由群聊,1,0.0,5,0.9214,0.0,0.9989,0.85,3,77864,296.4,84501
+price_war,vote,投票聚合,1,1.0,1,0.8568,0.0,0.9789,0.75,3,10234,28.5,11944
