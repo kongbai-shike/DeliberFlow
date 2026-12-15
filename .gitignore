@@ -18,13 +18,24 @@ venv/
 *.pyc
 *.log
 
-# 浏览器调试 profile（含 cookie/登录态）
-project/_cdp2/
+# 浏览器调试 profile（含 cookie/登录态）与截图脚本
+project/_cdp*/
+
+# 本地调试产物（截图、临时脚本、临时文本）
+project/_*
 
 # 构建产物与运行时数据
 project/demo/frontend/dist/
+project/demo/frontend/.esbuild-tmp/
 project/demo/runs/
 server.err
+project/demo/server*.err
+
+# 论文附件 / 大文件（不入库）
+*.pdf
+*.doc
+*.docx
+*.tar.gz
 
 # 操作系统杂项
 .DS_Store

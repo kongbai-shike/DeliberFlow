@@ -42,6 +42,7 @@ from meeting.config import (  # noqa: E402
     SCENARIO_TEMPLATES,
     MeetingConfig,
     agent_specs,
+    default_stance_options,
 )
 from meeting.graph import iter_meeting  # noqa: E402
 from meeting.store import list_runs, load_run, save_run  # noqa: E402
@@ -84,6 +85,8 @@ class MeetingRequest(BaseModel):
     model: str = DEFAULT_MODEL
     # 自定义角色：前端「自己加人」用，与 agent_ids 里的 custom-* id 对应。
     custom_agents: list[dict[str, Any]] = Field(default_factory=list)
+    # 互斥立场档位：前端可改文案后回传；为空则用议题内置档位或通用四档。
+    stance_options: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ExpandTopicRequest(BaseModel):
@@ -113,6 +116,7 @@ def _config_from_request(body: MeetingRequest) -> MeetingConfig:
         model=body.model,
         runs_dir=str(BACKEND_DIR.parent / "runs"),
         custom_agents=[dict(a) for a in body.custom_agents],
+        stance_options=[dict(s) for s in body.stance_options],
     )
     config.validate()
     agent_specs(body.agent_ids, config.custom_agents)
@@ -198,6 +202,8 @@ def meta() -> dict[str, Any]:
         "optional_agent_ids": list(OPTIONAL_AGENT_IDS),
         "presets": PRESET_TOPICS,
         "scenarios": SCENARIO_TEMPLATES,
+        # 自定义议题没有专用档位时，前端先拿这四档占位（与 topic.py 兜底一致）。
+        "stance_fallback_options": default_stance_options(),
         "modes": strategy_catalog(),
         "default_mode": DEFAULT_MODE,
         "agendas": agenda_catalog(),

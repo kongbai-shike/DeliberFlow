@@ -39,7 +39,13 @@ def save_run(
     facts = build_report_facts(state, config)
     rounds = state.get("rounds", [])
 
-    _write_json(target / "config.json", config.to_dict())
+    # 立场选项若没显式配置，这里落盘成「本场实际使用的兜底四档」，
+    # 否则回放时只知道有 stance 数值、不知道每个 id 对应什么文案。
+    config_dict = config.to_dict()
+    if not config_dict.get("stance_options"):
+        config_dict["stance_options"] = config.resolve_stance_options()
+
+    _write_json(target / "config.json", config_dict)
     _write_json(target / "agents.json", state.get("agents", []))
     _write_json(target / "transcript.json", state.get("turns", []))
     _write_json(target / "metrics.json", rounds)
@@ -65,6 +71,11 @@ def save_run(
         "decision_label": (facts.get("decision") or {}).get("label", ""),
         "decision_headline": (facts.get("decision") or {}).get("headline", ""),
         "created_at": datetime.now().isoformat(timespec="seconds"),
+        # 立场通道是后加的：列表页要能标出「这场有细粒度立场」，
+        # 没有这个字段的老存档在界面上不会出现 v2 徽标。
+        "stance_options": config_dict.get("stance_options") or [],
+        "stance_ready": bool(config_dict.get("stance_options"))
+        and any(turn.get("stance_distribution") for turn in state.get("turns", [])),
     }
     _write_json(target / "summary.json", summary)
     return target
@@ -97,4 +108,42 @@ def load_run(path: str | Path) -> dict[str, Any]:
             data[name] = json.loads(file.read_text(encoding="utf-8"))
     report = target / "report.md"
     data["report"] = report.read_text(encoding="utf-8") if report.exists() else ""
+    return normalize_loaded_run(data)
+
+
+def normalize_loaded_run(data: dict[str, Any]) -> dict[str, Any]:
+    """旧存档兼容层：缺立场字段时补 null，前端照常渲染、绝不 KeyError。
+
+    新版才有 stance_options / agent_stances / stance_distribution；
+    runs/ 与 project/experiments/ 里几十份旧 JSON 都没有这些键，
+    在这里统一补齐，比让每个读取方各写一遍 .get() 更可靠。
+    """
+    config = data.get("config")
+    if isinstance(config, dict):
+        config.setdefault("stance_options", None)
+    if "stance_options" not in data:
+        data["stance_options"] = (
+            config.get("stance_options") if isinstance(config, dict) else None
+        )
+
+    rounds = data.get("metrics")
+    if isinstance(rounds, list):
+        for item in rounds:
+            if not isinstance(item, dict):
+                continue
+            item.setdefault("stance_options", None)
+            item.setdefault("agent_stances", None)
+            item.setdefault("mean_stance", None)
+            # 旧口径叫 movement；新页面统一读 displacement，这里补一个别名。
+            item.setdefault("displacement", item.get("movement"))
+
+    turns = data.get("transcript")
+    if isinstance(turns, list):
+        for turn in turns:
+            if not isinstance(turn, dict):
+                continue
+            turn.setdefault("stance_distribution", None)
+            turn.setdefault("top_stance_id", None)
+            turn.setdefault("top_stance_label", None)
+            turn.setdefault("top_stance_weight", None)
     return data

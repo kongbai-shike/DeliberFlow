@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping, Sequence
 
+from .config import default_stance_options, normalize_stance_options
 from .llm import LLMClient, LLMError
 from .prompts import TOPIC_EXPAND_SYSTEM, topic_expand_user
 
@@ -142,10 +143,17 @@ def normalize_expansion(
                 existing.add(extra["name"])
     agents = agents[:MAX_AGENTS]
 
+    # 立场档位：模型给得不合格就退回通用四档，绝不把空档位透传给会议
+    # （空档位会让每轮 stance_distribution 全是 0，共识曲线变成一条直线）。
+    stance_options = normalize_stance_options(raw.get("stance_options"))
+    if not stance_options:
+        stance_options = default_stance_options()
+
     return {
         "topic": topic,
         "context": _clean(raw.get("context")) or _clean(context),
         "options": options,
+        "stance_options": stance_options,
         "agents": agents,
     }
 

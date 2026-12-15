@@ -93,11 +93,15 @@ def normalize_stance_options(raw: Any) -> list[dict[str, str]]:
         seen_ids.add(option_id)
         seen_labels.add(label)
         short_label = re.sub(r"\s+", " ", str(item.get("short_label") or "")).strip()
+        raw_short = short_label or label
+        if len(raw_short) > 10:
+            # 图例宽度有限，但不要在括号/标点中间硬切，看着像数据被截断。
+            raw_short = raw_short[:9].rstrip("（(【[，,、·-—:： ") + "…"
         cleaned.append(
             {
                 "id": option_id,
                 "label": label,
-                "short_label": (short_label or label)[:10],
+                "short_label": raw_short,
                 "description": str(item.get("description") or "").strip(),
             }
         )
@@ -282,6 +286,8 @@ class MeetingConfig:
     model: str = DEFAULT_MODEL
     runs_dir: str = "runs"
     custom_agents: list[dict[str, Any]] = field(default_factory=list)
+    # 互斥立场选项（3~5 个）。为空 = 走通用兜底档；内置议题自带专用档位。
+    stance_options: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -327,10 +333,19 @@ class MeetingConfig:
         for spec in custom_specs(self.custom_agents):
             if not spec.name or not spec.role:
                 raise ValueError("自定义角色必须有名称和职责")
+        if self.stance_options:
+            if not (3 <= len(self.stance_options) <= 5):
+                raise ValueError("立场选项需要 3~5 个（互斥、有梯度）")
+            if len(normalize_stance_options(self.stance_options)) < 3:
+                raise ValueError("立场选项至少有 3 个带非空 label 的条目")
 
     def resolve_custom_agents(self) -> list[AgentSpec]:
         """把 custom_agents 里的字典转成 AgentSpec（补 id 与颜色）。"""
         return custom_specs(self.custom_agents)
+
+    def resolve_stance_options(self) -> list[dict[str, str]]:
+        """返回本场会议实际使用的立场选项（空 → 通用兜底四档）。"""
+        return normalize_stance_options(self.stance_options)
 
 
 PRESET_TOPICS: list[dict[str, Any]] = [
@@ -429,6 +444,32 @@ PRESET_TOPICS: list[dict[str, Any]] = [
             "每周一天远程",
             "维持全员到岗",
             "按团队试点后再定",
+        ],
+        "stance_options": [
+            {
+                "id": "keep_five",
+                "label": "维持现行五天制，暂不推行",
+                "short_label": "维持五天",
+                "description": "认为协作效率与交付节奏优先，暂不具备推行条件。",
+            },
+            {
+                "id": "dept_pilot",
+                "label": "局部部门试点（评估交付与效率）",
+                "short_label": "局部试点",
+                "description": "先在可量化的部门试点，用数据决定是否推广。",
+            },
+            {
+                "id": "hybrid_flex",
+                "label": "弹性混合制（四天半或核心日坐班+远程）",
+                "short_label": "弹性混合",
+                "description": "折中方案：保留少量到岗日，其余远程自主安排。",
+            },
+            {
+                "id": "full_four_day",
+                "label": "全员全面推行四天远程办公",
+                "short_label": "全面四天",
+                "description": "立即全员推行，用制度换效率与雇主品牌。",
+            },
         ],
     },
 ]
@@ -532,14 +573,20 @@ def _spec_from_dict(item: Mapping[str, Any], index: int) -> AgentSpec:
     """
     raw = {k: str(v or "") for k, v in item.items()}
     name = raw.get("name") or f"自定义角色{index + 1}"
+    role = raw.get("role") or "自定义职责"
     return AgentSpec(
         id=raw.get("id") or custom_agent_id(name),
         name=name,
-        role=raw.get("role") or "自定义职责",
+        role=role,
         persona=raw.get("persona", ""),
         mandate=raw.get("mandate", ""),
         prior=raw.get("prior", ""),
         color=raw.get("color") or _next_color(index),
+        # 自定义角色也要有利益锚点，否则首轮提示词里的「KPI 与红线」
+        # 对这一角色是空话，立场张力无从谈起。
+        kpi_mandate=raw.get("kpi_mandate") or f"你负责{role}视角下的关键指标与交付质量。",
+        red_lines=raw.get("red_lines") or "不可接受的方案风险与不可逆的失误。",
+        stance_bias=raw.get("stance_bias") or "按你的职责与本位利益给出鲜明倾向，不做平均主义折中。",
     )
 
 

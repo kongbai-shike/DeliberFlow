@@ -28,8 +28,10 @@ from .metrics import (
     distributional_consensus,
     mean_distribution,
     modal_option,
-    movement_between,
     normalize_distribution,
+    normalize_stance_distribution,
+    stance_movement,
+    top_stance,
 )
 from .report import build_report_facts, fallback_report, trace_appendix
 
@@ -144,6 +146,24 @@ def _round_turns(state: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [t for t in state.get("turns", []) if int(t.get("round", -1)) == round_index]
 
 
+def _last_stance(state: Mapping[str, Any], agent_id: str) -> dict[str, float] | None:
+    """该角色最近一轮的立场分布：模型本轮没给可用数值时的回退基准。"""
+    for turn in reversed(list(state.get("turns", []))):
+        if turn.get("agent") != agent_id:
+            continue
+        stance = turn.get("stance_distribution")
+        if isinstance(stance, Mapping) and stance:
+            return {str(k): float(v or 0.0) for k, v in stance.items()}
+    return None
+
+
+def _stance_label(stance_options: Sequence[Mapping[str, Any]], option_id: str) -> str:
+    for item in stance_options:
+        if str(item.get("id") or "") == option_id:
+            return str(item.get("label") or option_id)
+    return option_id
+
+
 def turn_node(state: MeetingState) -> dict[str, Any]:
     config = _state_config(state)
     specs = _state_specs(state)
@@ -158,6 +178,10 @@ def turn_node(state: MeetingState) -> dict[str, Any]:
     main_disagreement = state.get("main_disagreement", "")
     agenda = state.get("agenda", "")
     strategy = get_strategy(config.mode)
+    # 立场档位：每轮发言都要求给一个 stance_distribution，
+    # 它和 distribution（选哪个方案）是两个维度，别混用。
+    stance_options = config.resolve_stance_options()
+    stance_ids = [str(item.get("id") or "") for item in stance_options]
     # 议程模板：把"现在该干什么"和"谁能看到谁"分开管。
     # 收敛模式决定可见性，议程决定本阶段对发言的硬要求。
     plan = get_agenda(config.agenda) if config.agenda else None
@@ -218,13 +242,31 @@ def turn_node(state: MeetingState) -> dict[str, Any]:
         )
         started = time.time()
         data, usage = client.chat_json(
-            prompts.agent_system(spec, options, mechanism=strategy.mechanism()),
+            prompts.agent_system(
+                spec,
+                options,
+                mechanism=strategy.mechanism(),
+                stance_options=stance_options,
+                round_index=round_index,
+                mode=strategy.id,
+            ),
             user_prompt,
             temperature=config.temperature,
             max_tokens=config.max_tokens,
         )
         dist = _normalize_distribution(data.get("distribution"), options)
         position = _match_option(data.get("position"), options) or modal_option(dist)[0]
+        # 立场分布：解析失败优先退到该角色上一轮，其次均匀分布，
+        # 并打上 stance_parse_fallback 标记，方便统计口径审计。
+        previous_stance = _last_stance(state, spec.id)
+        stance, stance_fallback = normalize_stance_distribution(
+            data.get("stance_distribution"), stance_ids, fallback=previous_stance
+        )
+        top_id, top_weight = top_stance(stance)
+        declared_top = str(data.get("top_stance") or "").strip()
+        if declared_top in stance_ids and stance.get(declared_top, 0.0) > 0:
+            top_id = declared_top
+            top_weight = float(stance[declared_top])
         turn = {
             "round": round_index,
             "agent": spec.id,
@@ -237,6 +279,11 @@ def turn_node(state: MeetingState) -> dict[str, Any]:
             "speech": str(data.get("speech") or "").strip(),
             "position": position,
             "distribution": dist,
+            "stance_distribution": stance,
+            "top_stance_id": top_id,
+            "top_stance_label": _stance_label(stance_options, top_id),
+            "top_stance_weight": round(top_weight, 4),
+            "stance_parse_fallback": stance_fallback,
             "confidence": _clamp(data.get("confidence")),
             "responds_to": str(data.get("responds_to") or "").strip(),
             "concession": str(data.get("concession") or "").strip(),
@@ -447,11 +494,18 @@ def assess_node(state: MeetingState) -> dict[str, Any]:
     plan = get_agenda(config.agenda) if config.agenda else None
     stage = plan.stage_at(round_index) if plan else None
 
+    stance_options = config.resolve_stance_options()
+    stance_ids = [str(item.get("id") or "") for item in stance_options]
+
     dists = {t["agent"]: t["distribution"] for t in turns}
-    dist_consensus = distributional_consensus(dists.values(), options)
+    # 方案分布（选哪个方案）只作辅助展示；真正的"共识"看立场向量：
+    # 旧口径按方案双两两半散度，4 档下永远贴 0.98 以上，看不出分歧。
+    option_consensus = distributional_consensus(dists.values(), options)
+    stance_dists = {t["agent"]: (t.get("stance_distribution") or {}) for t in turns}
+    dist_consensus = distributional_consensus(stance_dists.values(), stance_ids)
     previous = rounds[-1] if rounds else None
-    previous_dists = previous.get("distributions") if previous else None
-    movement = movement_between(previous_dists, dists)
+    previous_stance = previous.get("agent_stances") if previous else None
+    movement = stance_movement(previous_stance, stance_dists)
 
     prior_summary = "\n".join(
         f"第{item.get('round')}轮：{item.get('round_summary', '')}" for item in rounds
@@ -534,6 +588,10 @@ def assess_node(state: MeetingState) -> dict[str, Any]:
         judge_consensus = _clamp(observation.get("consensus_judge", dist_consensus))
     consensus = combined_consensus(dist_consensus, judge_consensus, config.judge_weight)
     group_dist = mean_distribution(dists.values(), options)
+    mean_stance = mean_distribution(stance_dists.values(), stance_ids)
+    stance_fallback_agents = [
+        t["agent"] for t in turns if t.get("stance_parse_fallback")
+    ]
 
     metrics_history = [
         {"round": item.get("round"), "consensus": item.get("consensus", 0.0), "movement": item.get("movement", 1.0)}
@@ -589,6 +647,13 @@ def assess_node(state: MeetingState) -> dict[str, Any]:
         "consensus": consensus,
         "consensus_reason": observation.get("consensus_reason", ""),
         "movement": movement,
+        "displacement": movement,
+        "option_consensus": option_consensus,
+        "stance_options": stance_options,
+        "agent_stances": stance_dists,
+        "mean_stance": mean_stance,
+        "stance_fallback_agents": stance_fallback_agents,
+        "threshold": config.consensus_threshold,
         "status": status,
         "main_disagreement": observation.get("main_disagreement", ""),
         "agenda_next": observation.get("agenda_next", ""),
@@ -611,6 +676,17 @@ def assess_node(state: MeetingState) -> dict[str, Any]:
         {
             "type": "round_assessed",
             "round": round_index,
+            # 下面的扁平字段是给前端实时双图直接吃的：
+            # 曲线画 consensus/dist/judge，柱子画 agent_stances，
+            # 阈值虚线用 threshold，都不需要前端再翻 round_record。
+            "dist_consensus": dist_consensus,
+            "judge_consensus": judge_consensus,
+            "combined_consensus": consensus,
+            "displacement": movement,
+            "threshold": config.consensus_threshold,
+            "stance_options": stance_options,
+            "agent_stances": stance_dists,
+            "mean_stance": mean_stance,
             "round_record": round_record,
             "status": status,
             "status_label": STATUS_LABELS.get(status, status),
@@ -838,6 +914,8 @@ def iter_meeting(
         "peer_visibility": strategy.peer_visibility,
         "topic": config.topic,
         "options": list(config.options),
+        # 细化立场选项：前端要在会议开始时就画出立场条，不能等最后一轮才拿到。
+        "stance_options": [dict(item) for item in initial["config"].get("stance_options", [])],
         "agents": [spec["name"] for spec in initial["agents"]],
     }
     for mode, chunk in graph.stream(graph_input, stream_mode=["custom", "updates"]):

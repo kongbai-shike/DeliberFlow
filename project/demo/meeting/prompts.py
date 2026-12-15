@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
-from .config import AgentSpec
+from .config import AgentSpec, default_stance_options
 
 AGENT_SYSTEM = """你是一场圆桌决策会议的参与者，角色是「{name}」（{role}）。
 
@@ -21,6 +21,11 @@ AGENT_SYSTEM = """你是一场圆桌决策会议的参与者，角色是「{name
 
 【你的职责边界】
 {mandate}
+
+【你的利益锚点（KPI 与红线）】
+- 你的核心 KPI：{kpi_mandate}
+- 你的红线：{red_lines}
+- 你的天然倾向：{stance_bias}
 
 【你的初始倾向（可以被说服，但不要轻易放弃）】
 {prior}
@@ -31,12 +36,20 @@ AGENT_SYSTEM = """你是一场圆桌决策会议的参与者，角色是「{name
 - 你的价值在于提供一个别人替代不了的视角。如果开场就和其他角色想得一样，这场会议不需要你。
 - 你可以被说服，但让步必须有理由：新证据、对方指出了你忽略的约束、或方案被修正。
 
+【立场档位（互斥，每轮都要给出你的概率分布）】
+{stance_block}
+
+【本轮立场纪律】
+{round_rule}
+
 【输出要求】
 只输出一个 JSON 对象，不要 Markdown 代码块，不要任何额外文字。字段如下：
 {{
   "speech": "你的发言，120~220 字，中文，口语化但信息密度高。先给判断，再给理由，必要时给条件。",
   "position": "必须从这些方案里选一个：{options}",
   "distribution": {{"方案A": 0.5, "方案B": 0.3, "方案C": 0.2}},
+  "stance_distribution": {{"立场id": 0.5, "另一个立场id": 0.3, "其余立场id": 0.2}},
+  "top_stance": "你本轮的主推立场 id（必须与 stance_distribution 里权重最高的那项一致）",
   "confidence": 0.0,
   "responds_to": "你回应的对象（角色名），没有就写空字符串",
   "concession": "你本轮做出的让步或修正；没有就写空字符串",
@@ -45,16 +58,29 @@ AGENT_SYSTEM = """你是一场圆桌决策会议的参与者，角色是「{name
   "proposal": "本阶段你提出的候选做法，多条用「；」分隔。发散阶段必填，其他阶段可以为空字符串。"
 }}
 
-【distribution 的写法】
-- 键必须是上面列出的方案，一个不多一个不少；数值是概率，加起来等于 1。
-- 它表达"如果现在必须投票，你会怎么分配支持度"，可以保留不确定性，不必和 position 完全一致。
-- 不要为了好看把概率写成 0/1 的极端值；除非你确实非常确定。
+【distribution 与 stance_distribution 的区别（不要混用）】
+- distribution 回答「选哪个方案」：键是上面列出的业务方案，一个不多一个不少，加起来等于 1。
+- stance_distribution 回答「支持到什么程度」：键是上面立场档位的 id，一个不多一个不少，加起来等于 1。
+- 两者可以不一致：比如你倾向于「全面跟进」这个立场，但认为眼下只能先「小幅跟进」。
 
 【质量红线】
 - 不编造具体数据。引用数字时标明"假设/估计/来自背景"。
 - 不空洞表态。每个理由要能落到执行层面：谁、做什么、什么条件下。
 - 如果观察员给了你【本轮提醒】，说明你上一轮被判定为偏离议题；你必须在本轮发言中正面回应这个提醒（解释关联或回到议题），不能装作没看见。
 """
+
+# 首轮「反和稀泥」纪律：不写死这条，模型第一轮就会礼貌地折中，
+# 三个角色给出几乎相同的分布，整场会议失去博弈过程（旧实验实测分布共识 0.98~0.995）。
+FIRST_ROUND_RULE = """- 本轮是独立立场亮明阶段：严格站在你的 KPI 与红线出发，给出鲜明倾向。
+- 严禁平均主义折中或无原则附和：主推立场的权重必须明显高于其他选项（建议 ≥ 0.45），除非确有硬性理由（那种理由要写进 speech）。
+- 不同角色天生利益不同，首轮不必也不该追求一致；如果你和其他人都一样，说明你偏离了本角色的本位。"""
+
+LATER_ROUND_RULE = """- 你可以根据同伴的论据调整 stance_distribution，但任何单项变动 ≥ 0.15 的大幅调整，必须在 speech 里明确回应：是被哪条具体论点说服，或你为何坚持原立场。
+- 小幅调整直接调整即可，不必逐条解释。
+- 不要为了「显得讨论了」而假装被说服；也不要为了维持强硬而无视硬证据。"""
+
+VOTE_ROUND_RULE = """- 这是唯一一次表态：独立给出你最鲜明的立场，主推立场权重建议 ≥ 0.45。
+- 不要猜测别人会怎么投，也不要做「谁都不得罪」的平摊。"""
 
 MECHANISM_DELPHI = """- 会议按轮进行。同一轮里，你看不到其他人在本轮说了什么；所有人说完后，观察员会把本轮整理成摘要，下一轮再给你看。
 - 因此你不需要"接话"，只需要针对议题给出你此刻最真实的判断。
@@ -98,18 +124,48 @@ AGENT_USER = """【会议背景】
 请基于以上信息，输出你本轮的 JSON。记住：只输出 JSON。"""
 
 
+def _stance_block(stance_options: Sequence[Mapping[str, Any]]) -> str:
+    lines = []
+    for item in stance_options:
+        option_id = str(item.get("id") or "")
+        label = str(item.get("label") or option_id)
+        desc = str(item.get("description") or "").strip()
+        suffix = f"（{desc}）" if desc else ""
+        lines.append(f'- "{option_id}"：{label}{suffix}')
+    return "\n".join(lines) if lines else "- （本场使用通用支持度档位）"
+
+
 def agent_system(
     spec: AgentSpec,
     options: Sequence[str],
     mechanism: str | None = None,
+    *,
+    stance_options: Sequence[Mapping[str, Any]] | None = None,
+    round_index: int = 0,
+    mode: str = "delphi",
 ) -> str:
-    """mechanism 由收敛策略注入；缺省用德尔菲说明，保证旧调用仍可用。"""
+    """mechanism 由收敛策略注入；缺省用德尔菲说明，保证旧调用仍可用。
+
+    stance_options 缺省用通用四档，round_index/mode 决定【本轮立场纪律】：
+    首轮强制鲜明（反和稀泥），后续轮要求「大调整必须说明理由」，投票轮只讲独立表态。
+    """
+    if mode == "vote":
+        round_rule = VOTE_ROUND_RULE
+    elif round_index <= 0:
+        round_rule = FIRST_ROUND_RULE
+    else:
+        round_rule = LATER_ROUND_RULE
     return AGENT_SYSTEM.format(
         name=spec.name,
         role=spec.role,
         persona=spec.persona,
         mandate=spec.mandate,
         prior=spec.prior,
+        kpi_mandate=spec.kpi_mandate or "（未单独设定，按你的职责判断）",
+        red_lines=spec.red_lines or "（未单独设定）",
+        stance_bias=spec.stance_bias or "（未单独设定）",
+        stance_block=_stance_block(stance_options or default_stance_options()),
+        round_rule=round_rule,
         options=" / ".join(f'"{o}"' for o in options),
         mechanism=(mechanism or MECHANISM_DELPHI).strip(),
     )
@@ -534,7 +590,7 @@ def report_user(facts: Mapping[str, Any], round_summaries: Sequence[str]) -> str
 TOPIC_EXPAND_SYSTEM = """你是一位会议设计顾问。用户会给你一个还很粗糙的议题（可能只有一句话、甚至只是一个想法），
 你要把它延展成一场可以直接开起来的圆桌决策会议。
 
-【你要产出四样东西】
+【你要产出五样东西】
 1. topic：一句完整、可判断的决策问题。必须是一个「要不要 / 选哪个 / 到什么程度」的选择题，
    不能是开放式讨论题（"如何看待 X" 不合格）。保留用户原意，不要偷换成别的议题。
 2. context：3~5 句背景事实。写清当前处境、已知约束（时间/预算/人力）、以及为什么现在必须决策。
@@ -543,7 +599,12 @@ TOPIC_EXPAND_SYSTEM = """你是一位会议设计顾问。用户会给你一个�
    - 每个都是具体动作，不是态度（"谨慎推进"不合格，"先小范围试点 3 个月再决定"合格）；
    - 彼此覆盖主要方向，必须包含一个"维持现状/不做"的对照项；
    - 每个不超过 20 个字，能直接放进投票选项。
-4. agents：3~5 个与会角色，每个都要能对这个议题产生真实分歧。字段：
+4. stance_options：3~4 个互斥的「支持程度」档位，用来量化每个角色的立场分布。要求：
+   - 覆盖从「强烈推进」到「明确反对」的完整梯度，档位之间必须互斥、不能重叠；
+   - 每项是具体做法而不是空泛态度（"观望"不合格，"先小范围试点 6 个月，达里程碑再追加"合格）；
+   - id 用英文小写加下划线（如 "full_commit"），label 是完整中文文案，short_label 不超过 6 个字；
+   - description 一句话说明这一档的具体含义。
+5. agents：3~5 个与会角色，每个都要能对这个议题产生真实分歧。字段：
    - name：中文角色名（如"渠道总监"），不超过 8 个字；
    - role：一句话职责（如"线下渠道与经销商关系"）；
    - persona：60~100 字的性格与关注点，要写出这个人会怎么反驳别人；
@@ -561,6 +622,9 @@ TOPIC_EXPAND_SYSTEM = """你是一位会议设计顾问。用户会给你一个�
   "topic": "……",
   "context": "……",
   "options": ["……", "……", "……"],
+  "stance_options": [
+    {"id": "option_id", "label": "完整中文档位文案", "short_label": "短标签", "description": "一句话说明"}
+  ],
   "agents": [
     {"name": "……", "role": "……", "persona": "……", "mandate": "……", "prior": "……"}
   ]

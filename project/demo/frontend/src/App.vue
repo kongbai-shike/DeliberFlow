@@ -1,9 +1,19 @@
 <template>
   <div class="shell">
-    <aside class="rail">
+    <header class="topbar">
       <div class="brand">
-        <div class="brand-mark">圆桌</div>
-        <div class="brand-sub">多智能体决策系统</div>
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="12" cy="5" r="2.6" fill="#fff" />
+            <circle cx="5" cy="18" r="2.6" fill="#fff" fill-opacity="0.82" />
+            <circle cx="19" cy="18" r="2.6" fill="#fff" fill-opacity="0.82" />
+            <path d="M12 7.6v3.4M12 11l-5.4 5M12 11l5.4 5" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-name">DeliberFlow</div>
+          <div class="brand-sub">多智能体共识收敛与可溯源决策工作台</div>
+        </div>
       </div>
 
       <nav class="nav">
@@ -14,21 +24,21 @@
           class="nav-item"
           :class="{ active: isActive(item.path) }"
         >
-          <span class="nav-index">{{ item.index }}</span>
-          <span class="nav-label">{{ item.label }}</span>
+          {{ item.label }}
         </router-link>
       </nav>
 
-      <div class="rail-foot">
-        <div class="rail-meta">
-          <div class="eyebrow">Engine</div>
-          <div class="rail-meta-line">LangGraph · 三模式</div>
-        </div>
+      <div class="topbar-right">
+        <span class="df-tag df-tag-success">
+          <span class="df-dot" style="background: var(--df-success)"></span>
+          模型在线
+        </span>
+        <span class="engine-note">LangGraph · 三模式</span>
       </div>
-    </aside>
+    </header>
 
     <main class="main">
-      <router-view />
+      <router-view :key="route.fullPath" />
     </main>
   </div>
 </template>
@@ -38,114 +48,79 @@ import { useRoute } from 'vue-router'
 
 const route = useRoute()
 const nav = [
-  { path: '/setup', label: '会议设置', index: '01' },
-  { path: '/history', label: '历史运行', index: '02' },
+  { path: '/setup', label: '新建会议' },
+  { path: '/history', label: '历史存档' },
 ]
 
 function isActive(path) {
-  if (path === '/history') return route.path.startsWith('/history')
-  return route.path.startsWith('/setup') || route.path.startsWith('/meeting')
+  if (path === '/setup') return route.path.startsWith('/setup') || route.path.startsWith('/meeting')
+  return route.path.startsWith(path)
 }
 </script>
 
 <style scoped>
 .shell {
-  display: flex;
   min-height: 100vh;
-  background: var(--paper);
+  padding-top: 56px;
 }
 
-/* 左侧：文档目录式的窄栏，不用图标、不用选中色块 */
-.rail {
-  flex: 0 0 196px;
-  display: flex;
-  flex-direction: column;
-  padding: 28px 0 20px;
-  border-right: 1px solid var(--rule);
+.topbar {
   position: sticky;
   top: 0;
-  height: 100vh;
-  background: var(--paper);
-}
-.brand {
-  padding: 0 22px 22px;
-  border-bottom: 1px solid var(--rule);
-  margin-bottom: 18px;
-}
-.brand-mark {
-  font-family: var(--font-serif);
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  color: var(--ink);
-}
-.brand-sub {
-  margin-top: 4px;
-  font-size: 11.5px;
-  letter-spacing: 0.08em;
-  color: var(--ink-faint);
-}
-.nav {
+  z-index: 30;
+  height: 56px;
   display: flex;
-  flex-direction: column;
-}
-.nav-item {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 9px 22px;
-  text-decoration: none;
-  color: var(--ink-muted);
-  font-size: 13.5px;
-  border-left: 2px solid transparent;
-  transition: color 0.15s ease, border-color 0.15s ease;
-}
-.nav-item:hover { color: var(--ink); }
-.nav-item.active {
-  color: var(--ink);
-  border-left-color: var(--accent);
-  font-weight: 600;
-}
-.nav-index {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: var(--ink-faint);
-  letter-spacing: 0.04em;
-}
-.nav-item.active .nav-index { color: var(--accent); }
-.rail-foot {
-  margin-top: auto;
-  padding: 0 22px;
-}
-.rail-meta { border-top: 1px solid var(--rule); padding-top: 14px; }
-.rail-meta-line {
-  font-size: 11.5px;
-  color: var(--ink-faint);
-  margin-top: 4px;
-  font-family: var(--font-mono);
-}
-.main {
-  flex: 1;
-  min-width: 0;
-  padding: 34px 40px 64px;
-  max-width: 1320px;
+  align-items: center;
+  gap: 32px;
+  padding: 0 24px;
+  background: var(--df-surface);
+  border-bottom: 1px solid var(--df-border);
 }
 
-@media (max-width: 900px) {
-  .shell { flex-direction: column; }
-  .rail {
-    position: static;
-    height: auto;
-    flex: none;
-    border-right: 0;
-    border-bottom: 1px solid var(--rule);
-    padding: 18px 0 0;
-  }
-  .brand { border-bottom: 0; padding-bottom: 12px; }
-  .nav { flex-direction: row; gap: 4px; padding: 0 14px 10px; }
-  .nav-item { border-left: 0; border-bottom: 2px solid transparent; padding: 6px 10px; }
-  .nav-item.active { border-left-color: transparent; border-bottom-color: var(--accent); }
-  .rail-foot { display: none; }
-  .main { padding: 20px 16px 48px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+.brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--df-primary);
+  color: #fff;
+  display: grid;
+  place-items: center;
 }
+
+.brand-text { min-width: 0; }
+.brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.brand-sub { font-size: 11px; color: var(--df-text-muted); white-space: nowrap; }
+
+.nav { display: flex; align-items: center; gap: 4px; height: 100%; }
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  height: 100%;
+  color: var(--df-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 0.15s ease;
+}
+.nav-item:hover { color: var(--df-text); }
+.nav-item.active { color: var(--df-primary); font-weight: 600; }
+.nav-item.active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--df-primary);
+}
+
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.engine-note { font-size: 11.5px; color: var(--df-text-muted); }
+
+.main { min-height: calc(100vh - 56px); }
 </style>

@@ -1,11 +1,10 @@
 <template>
   <div class="setup">
     <header class="page-head">
-      <div class="eyebrow">Setup / 01</div>
-      <h1 class="page-title">会议设置</h1>
+      <div class="page-eyebrow">新建会议</div>
+      <h1 class="page-title">让一场会，说清一件事</h1>
       <p class="page-lede">
-        一次会议由三件事决定：<em>谈什么</em>、<em>谁能看到谁</em>、<em>现在该干什么</em>。
-        前两栏是议题与参数，右侧一栏是这场的组织方式预览。
+        写清论题、可选方案和参与角色，再选一个收敛模式：系统会跑完整场讨论，输出共识走势、立场分布和可溯源的决策裁定。
       </p>
     </header>
 
@@ -88,6 +87,23 @@
           </div>
 
           <div class="field">
+            <label class="field-label">
+              细化立场选项
+              <span class="field-count">{{ stanceLabelList.length }} 项</span>
+            </label>
+            <el-input
+              v-model="stanceLabelsText"
+              type="textarea"
+              :rows="4"
+              placeholder="每行一个立场（3–5 个），例如：全面跟进 / 小幅跟进 / 不跟进 / 转非价格竞争"
+            />
+            <p class="field-hint">
+              发言时每个角色先给出自己在这组立场上的分布，再从中选一个方案。留空则用通用四档
+              （强烈支持 / 有条件支持 / 观望 / 反对）。
+            </p>
+          </div>
+
+          <div class="field">
             <label class="field-label">评价准则</label>
             <el-select v-model="form.criteria" style="width: 100%" clearable placeholder="不做多准则评估">
               <el-option
@@ -120,6 +136,20 @@
               />
             </el-select>
             <p class="field-hint">自定义角色会和内置角色一起出现在这里。</p>
+            <div v-if="selectedAgents.length" class="role-strip">
+              <div
+                v-for="(agent, idx) in selectedAgents"
+                :key="agent.id"
+                class="role-card"
+                :style="{ '--c': getRoleColor(agent.id || agent.name) }"
+              >
+                <div class="role-card-head">
+                  <span class="role-card-dot"></span>
+                  <span class="role-card-name">{{ agent.name }}</span>
+                </div>
+                <div class="role-card-kpi">{{ agent.kpi_mandate || agent.mandate || agent.role || '自定义职责' }}</div>
+              </div>
+            </div>
           </div>
 
           <!-- 自定义角色：用户可以自己加人，也可以让模型延申时生成 -->
@@ -273,6 +303,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { expandTopicApi, fetchMeta } from '../api'
+import { getRoleColor } from '../utils/roleColor'
 
 const router = useRouter()
 const presets = ref([])
@@ -342,6 +373,27 @@ const form = reactive({
 })
 
 const optionsText = ref('')
+// 细化立场选项：界面只让用户写标签，id 由这里保序生成（已存在的标签保留后端给过的 id），
+// 这样图表配色和报告措辞在前端/后端/存档之间是同一套顺序。
+const stanceLabelsText = ref('')
+const knownStanceOptions = ref([])
+
+const stanceLabelList = computed(() =>
+  stanceLabelsText.value.split('\n').map((s) => s.trim()).filter(Boolean),
+)
+
+const stanceOptionsPayload = computed(() => {
+  const byLabel = new Map(knownStanceOptions.value.map((item) => [item.label, item.id]))
+  return stanceLabelList.value.map((label, idx) => ({
+    id: byLabel.get(label) || `stance_${idx + 1}`,
+    label,
+  }))
+})
+
+function setStanceOptions(list) {
+  knownStanceOptions.value = Array.isArray(list) ? list : []
+  stanceLabelsText.value = knownStanceOptions.value.map((item) => item.label).join('\n')
+}
 
 // 内置角色 + 自定义角色一起进下拉框，用户不必记住哪些是自己加的。
 // 自定义角色的 value 用 name 而不是 id：id 由后端生成，前端拿不到，
@@ -358,6 +410,11 @@ const allAgents = computed(() => [
     })),
 ])
 const currentScenario = computed(() => scenarios.value.find((s) => s.id === scenarioId.value) || null)
+
+const selectedAgents = computed(() => {
+  const byId = new Map(allAgents.value.map((a) => [a.id, a]))
+  return form.agent_ids.map((id) => byId.get(id)).filter(Boolean)
+})
 const currentMode = computed(() => modes.value.find((m) => m.id === form.mode) || null)
 const currentAgenda = computed(() => agendas.value.find((a) => a.id === form.agenda) || null)
 const currentCriteria = computed(() => criteriaSets.value.find((c) => c.id === form.criteria) || null)
@@ -449,6 +506,7 @@ function applyPreset() {
   form.topic = p.topic
   form.context = p.context
   optionsText.value = p.options.join('\n')
+  setStanceOptions(p.stance_options || [])
 }
 
 async function loadMeta() {
@@ -510,6 +568,9 @@ async function expandTopic() {
     if (Array.isArray(result.options) && result.options.length) {
       optionsText.value = result.options.join('\n')
     }
+    if (Array.isArray(result.stance_options) && result.stance_options.length) {
+      setStanceOptions(result.stance_options)
+    }
 
     // 角色：保留用户已经手写的自定义角色，模型给的补在后面。
     // 不能直接覆盖——用户手写的往往比模型编的更贴合实际。
@@ -545,6 +606,11 @@ function startMeeting() {
     ElMessage.warning('请填写议题、至少两个方案，并选择至少两个角色')
     return
   }
+  const stanceCount = stanceLabelList.value.length
+  if (stanceCount && (stanceCount < 3 || stanceCount > 5)) {
+    ElMessage.warning('细化立场选项要写 3–5 个（留空则用通用四档）')
+    return
+  }
   // 自定义角色去掉前端的 _key 草稿字段再提交
   const custom = customAgents.value
     .filter((a) => a.name.trim())
@@ -559,6 +625,7 @@ function startMeeting() {
     topic: form.topic.trim(),
     context: form.context.trim(),
     options: form.options,
+    stance_options: stanceOptionsPayload.value,
     agent_ids: form.agent_ids,
     custom_agents: custom,
     mode: form.mode,
@@ -576,177 +643,216 @@ function startMeeting() {
 </script>
 
 <style scoped>
-.setup { max-width: 1180px; }
+.setup {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 28px 24px 56px;
+}
 
-.page-head { margin-bottom: 30px; }
-.page-title {
-  font-size: 27px;
-  margin: 6px 0 10px;
-  letter-spacing: 0.02em;
+.page-head { margin-bottom: 20px; }
+.page-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--df-primary);
+  text-transform: uppercase;
+  margin-bottom: 6px;
 }
-.page-lede {
-  margin: 0;
-  max-width: 62ch;
-  font-size: 13.5px;
-  line-height: 1.8;
-  color: var(--ink-muted);
-}
-.page-lede em { font-style: normal; color: var(--ink); border-bottom: 1px solid var(--rule-strong); }
+.page-title { font-size: 26px; line-height: 1.3; letter-spacing: -0.02em; margin-bottom: 8px; }
+.page-lede { margin: 0; max-width: 640px; font-size: 13px; line-height: 1.7; color: var(--df-text-secondary); }
 
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 396px;
-  gap: 34px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  gap: 16px;
   align-items: start;
 }
 
 .panel {
-  border-top: 1px solid var(--rule-strong);
-  padding-top: 14px;
-  margin-bottom: 26px;
+  background: var(--df-surface);
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius);
+  box-shadow: var(--df-shadow);
+  padding: 16px 18px;
 }
+
+.col-side { position: sticky; top: 72px; display: flex; flex-direction: column; gap: 12px; }
+
 .panel-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 18px;
+  gap: 10px;
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--df-border);
 }
-.panel-title {
-  font-family: var(--font-serif);
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-.panel-note {
-  font-size: 11px;
-  color: var(--ink-faint);
-  font-family: var(--font-mono);
-  letter-spacing: 0.04em;
-}
+.panel-title { font-size: 13.5px; font-weight: 700; color: var(--df-text); }
+.panel-note { font-size: 10.5px; color: var(--df-text-muted); font-family: var(--df-mono); }
 
-.field { margin-bottom: 20px; }
-.field.compact { margin-bottom: 0; }
-.field-row { margin-bottom: 20px; }
+.field { margin-bottom: 16px; }
+.field:last-child { margin-bottom: 4px; }
+
 .field-label {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--ink-soft);
-  margin-bottom: 7px;
-  letter-spacing: 0.02em;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--df-text);
+  margin-bottom: 6px;
 }
 .field-count {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--ink-faint);
-  font-weight: 400;
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--df-text-muted);
+  font-family: var(--df-mono);
 }
 .field-hint {
-  margin: 7px 0 0;
+  margin: 6px 0 0;
   font-size: 11.5px;
   line-height: 1.65;
-  color: var(--ink-faint);
+  color: var(--df-text-muted);
 }
-.hint-em { color: var(--accent); }
-.load-error {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--accent);
-}
+.hint-em { display: block; margin-top: 2px; color: var(--df-text-secondary); }
 
-/* 模式选择：三张可点的说明卡，而不是一排小圆点 */
-.radio-stack { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--rule); }
-.radio-card {
-  display: flex;
-  gap: 10px;
-  padding: 10px 12px;
-  cursor: pointer;
-  border-bottom: 1px solid var(--rule);
-  transition: background 0.12s ease;
-}
-.radio-card:last-child { border-bottom: 0; }
-.radio-card:hover { background: var(--surface-sunken); }
-.radio-card.checked { background: var(--accent-soft); }
-.radio-card input { margin-top: 3px; accent-color: var(--accent); }
-.radio-body { display: flex; flex-direction: column; gap: 2px; }
-.radio-title { font-size: 13px; color: var(--ink); font-weight: 500; }
-.radio-desc { font-size: 11.5px; line-height: 1.6; color: var(--ink-muted); }
-
-/* 主行动：一个明确的按钮 + 一句参数回读 */
-.launch { position: sticky; bottom: 0; padding-top: 16px; background: linear-gradient(var(--paper), var(--paper)); }
-.launch-btn {
-  width: 100%;
-  padding: 13px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  color: #fbf9f5;
-  background: var(--ink);
-  border: 0;
-  border-radius: 2px;
+.expand-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid #BFDBFE;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-size: 10.5px;
+  font-weight: 600;
   cursor: pointer;
   transition: background 0.15s ease;
 }
-.launch-btn:hover:not(:disabled) { background: var(--accent); }
-.launch-btn:disabled { background: var(--rule-strong); color: #fff; cursor: not-allowed; }
-.launch-arrow { font-family: var(--font-mono); }
-.launch-note {
-  margin: 8px 0 0;
+.expand-btn:hover { background: #DBEAFE; }
+.expand-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.expand-note { color: var(--df-warning); }
+
+.load-error {
+  margin-top: 6px;
   font-size: 11.5px;
-  color: var(--ink-faint);
-  text-align: center;
+  color: var(--df-danger);
 }
 
-/* 议题延申：一个轻量文字按钮，不抢主行动的视觉权重 */
-.expand-btn {
-  font-family: var(--font-sans);
-  font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  color: var(--accent);
-  background: transparent;
-  border: 1px solid var(--rule);
-  border-radius: 2px;
-  padding: 3px 9px;
-  cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
+/* 角色卡：一眼看清单子里每个人拿什么指标说话 */
+.role-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
 }
-.expand-btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
-.expand-btn:disabled { color: var(--ink-faint); cursor: not-allowed; }
-.expand-note { color: var(--ink-muted); }
+.role-card {
+  border: 1px solid var(--df-border);
+  border-left: 3px solid var(--c, var(--df-border-strong));
+  border-radius: 8px;
+  background: var(--df-surface-subtle);
+  padding: 7px 9px;
+  min-width: 0;
+}
+.role-card-head { display: flex; align-items: center; gap: 6px; }
+.role-card-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--df-text-muted)); flex: none; }
+.role-card-name { font-size: 12px; font-weight: 600; color: var(--df-text); }
+.role-card-kpi {
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--df-text-muted);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
 
-/* 自定义角色：一张卡一个人，删改都在卡内完成 */
+/* 自定义角色 */
 .custom-list { display: flex; flex-direction: column; gap: 10px; }
 .custom-card {
-  border: 1px solid var(--rule);
-  border-radius: 2px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--surface-sunken);
+  border: 1px solid var(--df-border);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--df-surface-subtle);
 }
-.custom-head { display: flex; align-items: baseline; justify-content: space-between; }
-.custom-title { font-size: 12.5px; font-weight: 500; color: var(--ink); }
+.custom-head { display: flex; align-items: center; margin-bottom: 8px; }
+.custom-title { font-size: 12px; font-weight: 600; color: var(--df-text); }
 .custom-del {
-  font-size: 11.5px;
-  color: var(--ink-faint);
-  background: transparent;
+  margin-left: auto;
   border: 0;
+  background: transparent;
+  color: var(--df-danger);
+  font-size: 11px;
   cursor: pointer;
-  padding: 0;
 }
-.custom-del:hover { color: var(--accent); }
-.custom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.custom-del:hover { text-decoration: underline; }
+.custom-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
 
-@media (max-width: 1080px) {
-  .grid { grid-template-columns: 1fr; gap: 24px; }
-  .launch { position: static; }
+/* 收敛模式卡片 */
+.radio-stack { display: flex; flex-direction: column; gap: 6px; }
+.radio-card {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  border: 1px solid var(--df-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--df-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.radio-card:hover { border-color: var(--df-border-strong); }
+.radio-card.checked {
+  border-color: #BFDBFE;
+  background: var(--df-primary-soft);
+  box-shadow: inset 0 0 0 1px #BFDBFE;
+}
+.radio-card input { margin-top: 3px; accent-color: var(--df-primary); }
+.radio-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.radio-title { font-size: 12.5px; font-weight: 600; color: var(--df-text); }
+.radio-desc { font-size: 11px; line-height: 1.55; color: var(--df-text-secondary); }
+
+.field-row { margin-bottom: 16px; }
+.field.compact { margin-bottom: 0; }
+
+/* 发起 */
+.launch { display: flex; flex-direction: column; gap: 8px; }
+.launch-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 42px;
+  border: 0;
+  border-radius: var(--df-radius-sm);
+  background: var(--df-primary);
+  color: #fff;
+  font-family: var(--df-font);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.launch-btn:hover:not(:disabled) { background: #1D4ED8; }
+.launch-btn:disabled { background: #93C5FD; cursor: not-allowed; }
+.launch-arrow { font-family: var(--df-mono); font-weight: 400; }
+.launch-note {
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--df-text-muted);
+}
+
+@media (max-width: 960px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .col-side { position: static; }
+  .custom-grid { grid-template-columns: 1fr; }
 }
 </style>
