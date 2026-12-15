@@ -40,7 +40,12 @@ LLM_REASONING_EFFORT=low
 ```dotenv
 OPENAI_BASE_URL=https://api.deepseek.com
 OPENAI_API_KEY=sk-...
+LLM_MODEL=deepseek-flash
 ```
+
+官方直连当前支持的模型名是 `deepseek-flash` 和 `deepseek-v4-pro`；不设 `LLM_MODEL`
+会沿用默认值 `deepseek-v4.1-flash`（只适用于 Go 网关），直连会报 400「模型不支持」。
+想要更强的推理可改成 `LLM_MODEL=deepseek-v4-pro`，成本与延迟通常也会上升。
 
 两个网关的差异写在 `meeting/llm.py` 里，改配置时留意：
 
@@ -48,7 +53,7 @@ OPENAI_API_KEY=sk-...
 | --- | --- |
 | `x-opencode-session` | Go 网关**必需**，缺了直接 400 `MissingSessionID`。客户端按进程+线程生成稳定 id，可用 `OPENCODE_SESSION_ID` 覆盖 |
 | reasoning 计入 `max_tokens` | `deepseek-v4.1-flash` 在 Go 上默认满档思考，裁判提示词给 900 时 reasoning 会把预算吃光、正文为空。客户端对推理模型抬到 2500 下限，并默认 `reasoning_effort=low` |
-| 模型 id | `LLM_MODEL` 环境变量可覆盖，默认 `deepseek-v4.1-flash`（Go 上另有 `deepseek-v4-pro`） |
+| 模型 id | `LLM_MODEL` 环境变量可覆盖，默认 `deepseek-v4.1-flash`（Go 上另有 `deepseek-v4-pro`；官方直连用 `deepseek-flash` / `deepseek-v4-pro`） |
 
 启动后端（FastAPI，同时托管前端静态文件）：
 

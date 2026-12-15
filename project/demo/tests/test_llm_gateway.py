@@ -9,6 +9,11 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from meeting.config import DEFAULT_MODEL
@@ -71,6 +76,32 @@ def test_env_override_for_model(monkeypatch):
     finally:
         monkeypatch.delenv("LLM_MODEL", raising=False)
         importlib.reload(config_module)
+
+
+def test_dotenv_llm_model_loaded_before_default(tmp_path):
+    """回归：.env 里的 LLM_MODEL 必须早于 DEFAULT_MODEL 求值。
+
+    此前是 llm.py 才 load_dotenv，config 导入时先固定了默认模型；
+    线上改用官方直连后，.env 里即使写了 LLM_MODEL 也不会生效。
+    """
+    (tmp_path / ".env").write_text("LLM_MODEL=deepseek-flash\n", encoding="utf-8")
+    demo_dir = Path(__file__).resolve().parents[1]
+
+    env = os.environ.copy()
+    env.pop("LLM_MODEL", None)
+    env["PYTHONPATH"] = str(demo_dir) + os.pathsep + env.get("PYTHONPATH", "")
+
+    result = subprocess.run(
+        [sys.executable, "-c", "from meeting.config import DEFAULT_MODEL; print(DEFAULT_MODEL)"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "deepseek-flash"
 
 
 def test_env_override_for_session(monkeypatch):

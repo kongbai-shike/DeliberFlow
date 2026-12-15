@@ -14,6 +14,14 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Sequence
 
+from dotenv import find_dotenv, load_dotenv
+
+# 先加载 demo/.env 再读 LLM_MODEL。此前只有 llm.py 才 load_dotenv，
+# config 在导入时已经算完 DEFAULT_MODEL，.env 里写 LLM_MODEL 不生效，
+# 直连官方 API 时会带着默认的 deepseek-v4.1-flash 去请求而报 400。
+# llm.py 里保留的 load_dotenv 是幂等的，不影响这里。
+load_dotenv(find_dotenv(usecwd=True))
+
 # 默认模型：可用环境变量覆盖，方便在官方 DeepSeek / OpenCode Go 之间切换。
 DEFAULT_MODEL = os.getenv("LLM_MODEL", "").strip() or "deepseek-v4.1-flash"
 
