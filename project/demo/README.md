@@ -360,7 +360,7 @@ meeting_demo/
 1. 打包并上传到服务器（机器 id 见你的 instabox 控制台）：
 
 ```bash
-tar -czf meeting_deploy.tar.gz --exclude='frontend/node_modules' --exclude='runs' --exclude='*.log' --exclude='__pycache__' --exclude='.git' --exclude='frontend/.esbuild-tmp' --exclude='.pytest_cache' .
+tar -czf meeting_deploy.tar.gz --exclude='frontend/node_modules' --exclude='runs' --exclude='*.log' --exclude='__pycache__' --exclude='.git' --exclude='frontend/.esbuild-tmp' --exclude='.pytest_cache' --exclude='.env' --exclude='pytest-cache-files-*' .
 # 通过 instabox API 的 files/upload-url 拿带签名 PUT URL，然后：
 curl.exe -X PUT -H "Content-Type: application/octet-stream" --data-binary "@meeting_deploy.tar.gz" <url>
 ```
