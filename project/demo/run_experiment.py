@@ -26,7 +26,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from meeting.config import PRESET_TOPICS, SCENARIO_TEMPLATES, MeetingConfig
+from meeting.config import (
+    DEFAULT_CONSENSUS_THRESHOLD,
+    PRESET_TOPICS,
+    SCENARIO_TEMPLATES,
+    MeetingConfig,
+)
 from meeting.agenda import AGENDA_PLANS, get_agenda
 from meeting.graph import run_meeting
 from meeting.metrics import STATUS_LABELS
@@ -87,7 +92,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--rounds", type=int, default=4, help="辩论轮数（vote 模式固定 1 轮）")
     parser.add_argument("--repeats", type=int, default=2, help="每种组合重复几次（LLM 有随机性）")
     parser.add_argument("--temperature", type=float, default=0.7)
-    parser.add_argument("--threshold", type=float, default=0.78)
+    parser.add_argument("--threshold", type=float, default=DEFAULT_CONSENSUS_THRESHOLD)
     parser.add_argument("--agents", default=",".join(DEFAULT_AGENT_IDS))
     parser.add_argument("--name", default="", help="批次名，默认按时间戳生成")
     parser.add_argument(
@@ -406,7 +411,8 @@ def main() -> int:
         "## 口径说明",
         "",
         "- 综合共识 = 分布共识^(1-w) × 裁判共识^w，w=0.5（几何平均）。",
-        "- 分布共识 = 1 - 各角色分布到群体均值的平均 JS 散度。",
+        "- 分布共识 = 1 − 归一化广义 JS 散度（角色「立场分布」的组内共识；全一致=1，完全对立→0）。",
+        "- 旧批次（main-v7 及以前）的分布共识用旧公式且作用于方案分布，与本批不可直接比较。",
         "- 收敛判定：综合共识 ≥ 阈值 且 连续 2 轮位移 < epsilon，或达到轮数上限。",
         "- 投票模式（vote）没有交流，作为「讨论到底有没有用」的对照基线。",
         "",

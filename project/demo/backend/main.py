@@ -35,6 +35,7 @@ from meeting.config import (  # noqa: E402
     AGENT_LIBRARY,
     CUSTOM_AGENT_PREFIX,
     DEFAULT_AGENT_IDS,
+    DEFAULT_CONSENSUS_THRESHOLD,
     DEFAULT_MODEL,
     MAX_AGENTS,
     OPTIONAL_AGENT_IDS,
@@ -75,7 +76,7 @@ class MeetingRequest(BaseModel):
     criteria: str = ""  # 评价准则集 id；空字符串 = 不做 S4 多准则评估
     agent_ids: list[str] = Field(min_length=2)
     max_rounds: int = 8
-    consensus_threshold: float = 0.78
+    consensus_threshold: float = DEFAULT_CONSENSUS_THRESHOLD
     stability_epsilon: float = 0.06
     feedback: str = "distribution"
     temperature: float = 0.7

@@ -1,0 +1,4 @@
+﻿topic_id,mode,mode_label,agenda,samples,converged_rate,avg_rounds,avg_final_consensus,std_final_consensus,avg_distribution_consensus,avg_judge_consensus,avg_unresolved,avg_proposals,first_round_lock_rate,avg_changed_agents,avg_total_tokens,avg_elapsed_sec,avg_cost_per_consensus
+ai_budget,delphi,同步德尔菲,,3,0.0,4,0.7088,0.1233,0.9679,0.5322,3,15.67,1,1,125789,739.0,183246
+ai_budget,free_chat,自由群聊,,3,0.333,4,0.7936,0.0416,0.9749,0.6478,2,9,1,0.67,127009,868.4,161050
+ai_budget,vote,投票聚合,,3,1.0,1,0.8505,0.0061,0.9549,0.7578,3,5,1,0,24088,147.0,28312

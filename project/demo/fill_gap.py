@@ -19,6 +19,7 @@ import argparse
 import json
 from pathlib import Path
 
+from meeting.config import DEFAULT_CONSENSUS_THRESHOLD
 from meeting.store import save_run
 from run_experiment import EXPERIMENTS_DIR, _resolve_topics, _run_once
 
@@ -31,7 +32,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--runs", type=int, default=1, help="补几场")
     parser.add_argument("--repeat-start", type=int, default=1, help="起始的 repeat 编号")
     parser.add_argument("--rounds", type=int, default=4)
-    parser.add_argument("--threshold", type=float, default=0.85)
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        default=DEFAULT_CONSENSUS_THRESHOLD,
+        help="与 run_experiment.py / MeetingConfig 保持同一个默认值；不要在这里另写一个数",
+    )
     parser.add_argument("--temperature", type=float, default=0.7)
     parser.add_argument("--agenda", default="__topic__", help="__topic__ / none / 议程模板名")
     parser.add_argument("--no-save-runs", action="store_true", help="不落地 runs/ 目录")

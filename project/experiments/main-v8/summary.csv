@@ -1,0 +1,10 @@
+﻿topic_id,mode,mode_label,agenda,samples,converged_rate,avg_rounds,avg_final_consensus,std_final_consensus,avg_distribution_consensus,avg_judge_consensus,avg_unresolved,avg_proposals,first_round_lock_rate,avg_changed_agents,avg_total_tokens,avg_elapsed_sec,avg_cost_per_consensus
+ai_budget,delphi,同步德尔菲,,3,0.0,4,0.7088,0.1233,0.9679,0.5322,3,15.67,1,1,125789,739.0,183246
+ai_budget,free_chat,自由群聊,,3,0.333,4,0.7936,0.0416,0.9749,0.6478,2,9,1,0.67,127009,868.4,161050
+ai_budget,vote,投票聚合,,3,1.0,1,0.8505,0.0061,0.9549,0.7578,3,5,1,0,24088,147.0,28312
+four_day_week,delphi,同步德尔菲,,3,0.333,4,0.7245,0.0577,0.9593,0.55,2.33,9.67,1,0.33,114370,719.6,159379
+four_day_week,free_chat,自由群聊,,3,0.0,4,0.7442,0.2072,0.9659,0.6222,1.33,8.67,1,1,123614,874.4,184693
+four_day_week,vote,投票聚合,,3,0.667,1,0.7658,0.0687,0.9167,0.6455,2,2,1,0,23028,144.0,30453
+price_war,delphi,同步德尔菲,,3,0.0,4,0.7907,0.0468,0.9711,0.6472,3,9.67,1,0.67,124489,821.8,158223
+price_war,free_chat,自由群聊,,3,0.0,4,0.7413,0.0129,0.9516,0.5789,0.33,9.33,1,0.33,146697,1047.9,197876
+price_war,vote,投票聚合,,3,0.667,1,0.7656,0.0766,0.932,0.63,3,3.67,1,0,26622,167.6,35163

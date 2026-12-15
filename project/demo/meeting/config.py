@@ -245,6 +245,11 @@ AGENT_LIBRARY: dict[str, AgentSpec] = {
 DEFAULT_AGENT_IDS: list[str] = ["market", "finance", "risk"]
 OPTIONAL_AGENT_IDS: list[str] = ["product", "legal"]
 
+# 共识阈值的唯一来源：run_experiment.py / fill_gap.py / API / MeetingConfig 都引用它。
+# 曾经 fill_gap.py 自己写死 0.85，与批次的 0.78 不一致，导致补跑的场次按另一个
+# 阈值判定收敛（v7 两场、v8 一场）；默认值不能再各写各的。
+DEFAULT_CONSENSUS_THRESHOLD = 0.78
+
 # 自定义角色的 id 前缀：库里 5 个内置角色都不带这个前缀，
 # 所以「自定义 id 与内置 id 撞车」在构造时就能直接判掉，不用靠运气。
 CUSTOM_AGENT_PREFIX = "custom-"
@@ -276,7 +281,7 @@ class MeetingConfig:
     agenda: str = ""  # 议程 id，见 meeting/agenda.py；空字符串 = 不分阶段
     criteria: str = ""  # 评价准则集 id，见 meeting/criteria.py；空字符串 = 不做 S4 多准则评估
     max_rounds: int = 8  # 不含开场轮
-    consensus_threshold: float = 0.78
+    consensus_threshold: float = DEFAULT_CONSENSUS_THRESHOLD
     stability_epsilon: float = 0.06
     feedback: str = "distribution"  # distribution | none
     temperature: float = 0.7
