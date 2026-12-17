@@ -1,11 +1,21 @@
 <template>
   <div class="setup">
     <header class="page-head">
-      <div class="page-eyebrow">新建会议</div>
-      <h1 class="page-title">让一场会，说清一件事</h1>
-      <p class="page-lede">
-        写清论题与可选方案，设好参会角色；系统会跑完整场讨论，输出共识走势、立场分布和可溯源的决策裁定。
-      </p>
+      <div class="page-head-row">
+        <div class="page-head-main">
+          <div class="page-eyebrow">新建会议</div>
+          <h1 class="page-title">让一场会，说清一件事</h1>
+          <p class="page-lede">
+            写清论题与可选方案，设好参会角色；系统会跑完整场讨论，输出共识走势、立场分布和可溯源的决策裁定。
+          </p>
+        </div>
+        <div class="page-head-actions">
+          <span v-if="draftRestored" class="draft-hint">已恢复当前标签页草稿</span>
+          <button type="button" class="reset-btn" @click="startFromScratch">
+            ↺ 从头开始（清空表单）
+          </button>
+        </div>
+      </div>
     </header>
 
     <div class="grid">
@@ -114,7 +124,34 @@
                 <span class="section-title">参与智能体</span>
                 <span class="section-sub">内置角色 + 自定义 / AI 角色</span>
               </div>
-              <span class="field-count">{{ form.agent_ids.length }} / {{ maxAgents }}</span>
+              <div class="section-actions">
+                <button
+                  type="button"
+                  class="local-role-btn"
+                  :aria-expanded="favoritesOpen"
+                  @click="favoritesOpen = !favoritesOpen"
+                >
+                  从我的本地角色导入
+                  <span class="mini-count">{{ favoriteAgents.length }}</span>
+                </button>
+                <span class="field-count">{{ form.agent_ids.length }} / {{ maxAgents }}</span>
+              </div>
+            </div>
+            <div v-if="favoritesOpen" class="favorites-panel">
+              <div v-if="!favoriteAgents.length" class="favorites-empty">
+                还没有收藏的角色。在角色卡片上点「☆ 收藏到本地」即可跨场次复用。
+              </div>
+              <div v-else class="favorite-list">
+                <div v-for="fav in favoriteAgents" :key="fav.name" class="favorite-row">
+                  <div class="favorite-main">
+                    <span class="favorite-name">{{ fav.name }}</span>
+                    <span v-if="fav.role" class="favorite-role">{{ fav.role }}</span>
+                  </div>
+                  <button type="button" class="fav-import" @click="importFavorite(fav)">导入</button>
+                  <button type="button" class="fav-del" @click="removeFavorite(fav.name)">删除</button>
+                </div>
+              </div>
+              <p class="favorites-tip">收藏只保存在当前浏览器本地，不会上传服务器，也不会影响其他访客。</p>
             </div>
             <el-select
               v-model="builtinAgentIds"
@@ -152,6 +189,15 @@
                     @update:model-value="(val) => renameCustomAgent(agent, val)"
                   />
                   <span v-if="agent._source === 'ai'" class="ai-badge">✦ AI 生成</span>
+                  <button
+                    type="button"
+                    class="fav-btn"
+                    :class="{ on: isFavorite(agent) }"
+                    :title="isFavorite(agent) ? '从本地角色收藏移除' : '收藏到本地角色库，跨场次复用'"
+                    @click="toggleFavorite(agent)"
+                  >
+                    {{ isFavorite(agent) ? '★ 已收藏' : '☆ 收藏到本地' }}
+                  </button>
                   <button
                     type="button"
                     class="custom-del"
@@ -516,11 +562,19 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { expandStructuredTopicApi, fetchMeta } from '../api'
 import { getRoleColor } from '../utils/roleColor'
+import {
+  clearSetupDraft,
+  deleteFavoriteAgent,
+  listFavoriteAgents,
+  loadSetupDraft,
+  saveFavoriteAgent,
+  saveSetupDraft,
+} from '../utils/clientStorage'
 
 const router = useRouter()
 const presets = ref([])
@@ -530,7 +584,8 @@ const modes = ref([])
 const agendas = ref([])
 const criteriaSets = ref([])
 const scenarioId = ref('')
-const presetIdx = ref(0)
+// 默认不套用任何预设：新访客 / 新标签页打开时是一片空白，从自己的内容开始。
+const presetIdx = ref(null)
 const loading = ref(true)
 const loadError = ref('')
 const maxAgents = ref(8)
@@ -548,6 +603,12 @@ const extraRequirements = ref('')
 const keyArguments = ref([])
 const boundaries = ref([])
 const advancedOpen = ref(false)
+const favoriteAgents = ref([])
+const favoritesOpen = ref(false)
+const draftRestored = ref(false)
+let metaDefaults = null
+let draftReady = false
+let draftTimer = null
 let customSeq = 0
 let dynamicSeq = 0
 
@@ -734,7 +795,12 @@ const expandStatusLabel = computed(() => {
   if (expandTone.value === 'ok') return '✓ 补全完成'
   if (expandTone.value === 'warn') return '⚠ 兜底结果'
   if (expandTone.value === 'error') {
-    return expandRejected.value ? '数据含义不明 · 未补全' : '✕ 补全失败'
+    if (expandRejected.value) {
+      return expandNote.value.includes('系统已拦截')
+        ? '输入已被安全拦截 · 未补全'
+        : '数据含义不明 · 未补全'
+    }
+    return '✕ 补全失败'
   }
   return ''
 })
@@ -887,9 +953,225 @@ function applyPreset() {
   expandStats.value = null
 }
 
+function defaultFormSnapshot() {
+  const dc = metaDefaults?.default_config || {}
+  const num = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback)
+  return {
+    topic: '',
+    context: '',
+    options: [],
+    agent_ids: [...(metaDefaults?.default_agent_ids || [])],
+    mode: metaDefaults?.default_mode || 'delphi',
+    agenda: '',
+    criteria: '',
+    max_rounds: num(dc.max_rounds, 8),
+    temperature: num(dc.temperature, 0.7),
+    feedback: dc.feedback || 'distribution',
+    consensus_threshold: num(dc.consensus_threshold, 0.78),
+    judge_samples: num(dc.judge_samples, 3),
+  }
+}
+
+function buildDraft() {
+  return {
+    version: 1,
+    savedAt: new Date().toISOString(),
+    form: {
+      ...form,
+      options: [...form.options],
+      agent_ids: [...form.agent_ids],
+    },
+    optionsText: optionsText.value,
+    stanceLabelsText: stanceLabelsText.value,
+    knownStanceOptions: knownStanceOptions.value.map((item) => ({ ...item })),
+    customAgents: customAgents.value.map((agent) => ({
+      _source: agent._source === 'ai' ? 'ai' : 'manual',
+      name: agent.name,
+      role: agent.role,
+      stance: agent.stance,
+      persona: agent.persona,
+      mandate: agent.mandate,
+    })),
+    keyArguments: keyArguments.value.map((item) => ({ side: item.side, point: item.point })),
+    boundaries: boundaries.value.map((item) => ({ text: item.text })),
+    extraRequirements: extraRequirements.value,
+    expandNote: expandNote.value,
+    expandTone: expandTone.value,
+    expandRejected: expandRejected.value,
+    expandStats: expandStats.value ? { ...expandStats.value } : null,
+    advancedOpen: advancedOpen.value,
+    presetIdx: presetIdx.value,
+    scenarioId: scenarioId.value,
+  }
+}
+
+function applyDraft(draft) {
+  if (!draft || typeof draft !== 'object') return false
+  const src = draft.form && typeof draft.form === 'object' ? draft.form : {}
+  if (typeof src.topic === 'string') form.topic = src.topic
+  if (typeof src.context === 'string') form.context = src.context
+  if (Array.isArray(src.options)) form.options = src.options.filter((x) => typeof x === 'string')
+  if (Array.isArray(src.agent_ids)) form.agent_ids = src.agent_ids.filter((x) => typeof x === 'string')
+  if (typeof src.mode === 'string' && src.mode) form.mode = src.mode
+  if (typeof src.agenda === 'string') form.agenda = src.agenda
+  if (typeof src.criteria === 'string') form.criteria = src.criteria
+  if (Number.isFinite(Number(src.max_rounds))) form.max_rounds = Number(src.max_rounds)
+  if (Number.isFinite(Number(src.temperature))) form.temperature = Number(src.temperature)
+  if (typeof src.feedback === 'string') form.feedback = src.feedback
+  if (Number.isFinite(Number(src.consensus_threshold))) form.consensus_threshold = Number(src.consensus_threshold)
+  if (Number.isFinite(Number(src.judge_samples))) form.judge_samples = Number(src.judge_samples)
+
+  if (typeof draft.optionsText === 'string') optionsText.value = draft.optionsText
+  if (Array.isArray(draft.knownStanceOptions)) {
+    knownStanceOptions.value = draft.knownStanceOptions
+      .filter((item) => item && item.label)
+      .map((item, idx) => ({ id: String(item.id || `stance_${idx + 1}`), label: String(item.label) }))
+  }
+  if (typeof draft.stanceLabelsText === 'string') stanceLabelsText.value = draft.stanceLabelsText
+  else if (knownStanceOptions.value.length) {
+    stanceLabelsText.value = knownStanceOptions.value.map((item) => item.label).join('\n')
+  }
+
+  customAgents.value = (Array.isArray(draft.customAgents) ? draft.customAgents : [])
+    .filter((agent) => agent && typeof agent === 'object')
+    .map((agent) => blankCustomAgent({
+      _source: agent._source === 'ai' ? 'ai' : 'manual',
+      name: String(agent.name ?? ''),
+      role: String(agent.role ?? ''),
+      stance: String(agent.stance ?? ''),
+      persona: String(agent.persona ?? ''),
+      mandate: String(agent.mandate ?? ''),
+    }))
+  keyArguments.value = (Array.isArray(draft.keyArguments) ? draft.keyArguments : [])
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({
+      _key: nextDynamicKey('k'),
+      side: String(item.side ?? ''),
+      point: String(item.point ?? ''),
+    }))
+  boundaries.value = (Array.isArray(draft.boundaries) ? draft.boundaries : [])
+    .filter((item) => item && typeof item === 'object')
+    .map((item) => ({ _key: nextDynamicKey('b'), text: String(item.text ?? '') }))
+
+  if (typeof draft.extraRequirements === 'string') extraRequirements.value = draft.extraRequirements
+  if (typeof draft.expandNote === 'string') expandNote.value = draft.expandNote
+  if (['ok', 'warn', 'error'].includes(draft.expandTone)) expandTone.value = draft.expandTone
+  expandRejected.value = draft.expandRejected === true
+  expandStats.value = draft.expandStats && typeof draft.expandStats === 'object'
+    ? { ...draft.expandStats }
+    : null
+  advancedOpen.value = draft.advancedOpen === true
+  presetIdx.value = Number.isInteger(draft.presetIdx) ? draft.presetIdx : null
+  scenarioId.value = typeof draft.scenarioId === 'string' ? draft.scenarioId : ''
+  draftRestored.value = true
+  return true
+}
+
+function scheduleDraftSave() {
+  if (!draftReady || loading.value) return
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = setTimeout(() => {
+    draftTimer = null
+    saveSetupDraft(buildDraft())
+  }, 250)
+}
+
+function startFromScratch() {
+  if (draftTimer) {
+    clearTimeout(draftTimer)
+    draftTimer = null
+  }
+  clearSetupDraft()
+  draftRestored.value = false
+  if (metaDefaults) {
+    Object.assign(form, defaultFormSnapshot())
+  } else {
+    Object.assign(form, {
+      topic: '',
+      context: '',
+      options: [],
+      agent_ids: [],
+      mode: 'delphi',
+      agenda: '',
+      criteria: '',
+      max_rounds: 8,
+      temperature: 0.7,
+      feedback: 'distribution',
+      consensus_threshold: 0.78,
+      judge_samples: 3,
+    })
+  }
+  optionsText.value = ''
+  stanceLabelsText.value = ''
+  knownStanceOptions.value = []
+  customAgents.value = []
+  keyArguments.value = []
+  boundaries.value = []
+  extraRequirements.value = ''
+  expandNote.value = ''
+  expandTone.value = 'ok'
+  expandRejected.value = false
+  expandStats.value = null
+  advancedOpen.value = false
+  presetIdx.value = null
+  scenarioId.value = ''
+  favoritesOpen.value = false
+  ElMessage.info('已清空表单，从头开始')
+}
+
+function isFavorite(agent) {
+  const name = trimText(agent?.name)
+  return Boolean(name) && favoriteAgents.value.some((fav) => fav.name === name)
+}
+
+function toggleFavorite(agent) {
+  const name = trimText(agent?.name)
+  if (!name) {
+    ElMessage.warning('先给角色起名，再收藏')
+    return
+  }
+  if (isFavorite(agent)) {
+    deleteFavoriteAgent(name)
+    favoriteAgents.value = listFavoriteAgents()
+    ElMessage.info(`已取消收藏「${name}」`)
+    return
+  }
+  if (!saveFavoriteAgent(agent)) {
+    ElMessage.warning('本地收藏写入失败，请检查浏览器存储空间')
+    return
+  }
+  favoriteAgents.value = listFavoriteAgents()
+  ElMessage.success(`已收藏角色「${name}」，可在「从我的本地角色导入」中复用`)
+}
+
+function importFavorite(fav) {
+  if (customAgents.value.some((agent) => trimText(agent.name) === fav.name)) {
+    ElMessage.info(`角色「${fav.name}」已在当前表单中`)
+    return
+  }
+  const agent = addCustomAgent({
+    _source: 'favorite',
+    name: fav.name,
+    role: fav.role,
+    stance: fav.stance,
+    persona: fav.persona,
+    mandate: fav.mandate,
+  })
+  if (agent) {
+    resizeAgentTextareas()
+    ElMessage.success(`已导入角色「${fav.name}」`)
+  }
+}
+
+function removeFavorite(name) {
+  deleteFavoriteAgent(name)
+  favoriteAgents.value = listFavoriteAgents()
+}
+
 async function loadMeta() {
   loading.value = true
   loadError.value = ''
+  draftReady = false
   try {
     const meta = await fetchMeta()
     presets.value = meta.presets || []
@@ -899,31 +1181,72 @@ async function loadMeta() {
     agendas.value = meta.agendas || []
     criteriaSets.value = meta.criteria_sets || []
     maxAgents.value = Number(meta.limits?.max_agents) || 8
-    form.mode = meta.default_mode || 'delphi'
-    form.agent_ids = [...(meta.default_agent_ids || [])]
-    if (meta.default_config) {
-      form.max_rounds = meta.default_config.max_rounds
-      form.temperature = meta.default_config.temperature
-      form.feedback = meta.default_config.feedback
-      form.consensus_threshold = meta.default_config.consensus_threshold
-      presetIdx.value = 0
-      applyPreset()
+    metaDefaults = {
+      default_agent_ids: [...(meta.default_agent_ids || [])],
+      default_mode: meta.default_mode || 'delphi',
+      default_config: { ...(meta.default_config || {}) },
     }
+    // 新会议页空白起步：只加载会议默认参数，不再自动套用第一个预设议题。
+    Object.assign(form, defaultFormSnapshot())
+    optionsText.value = ''
+    stanceLabelsText.value = ''
+    knownStanceOptions.value = []
+    customAgents.value = []
+    keyArguments.value = []
+    boundaries.value = []
+    extraRequirements.value = ''
+    expandNote.value = ''
+    expandTone.value = 'ok'
+    expandRejected.value = false
+    expandStats.value = null
+    advancedOpen.value = false
+    presetIdx.value = null
+    scenarioId.value = ''
+    draftRestored.value = false
   } catch (err) {
     loadError.value = err?.message || '未知错误'
   } finally {
+    // 草稿只存在当前标签页的 sessionStorage：刷新可恢复，新开标签页/新访客保持空白。
+    const draft = loadSetupDraft()
+    if (draft) applyDraft(draft)
     loading.value = false
+    draftReady = true
   }
 }
 
 onMounted(() => {
+  favoriteAgents.value = listFavoriteAgents()
   loadMeta()
   window.addEventListener('resize', scheduleAgentResize)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('resize', scheduleAgentResize)
   if (agentResizeTimer) clearTimeout(agentResizeTimer)
+  if (draftTimer) clearTimeout(draftTimer)
+  if (draftReady && !loading.value) saveSetupDraft(buildDraft())
 })
+
+watch(
+  [
+    form,
+    optionsText,
+    stanceLabelsText,
+    knownStanceOptions,
+    customAgents,
+    keyArguments,
+    boundaries,
+    extraRequirements,
+    expandNote,
+    expandTone,
+    expandRejected,
+    expandStats,
+    advancedOpen,
+    presetIdx,
+    scenarioId,
+  ],
+  () => scheduleDraftSave(),
+  { deep: true },
+)
 
 // 提交前把「名字引用」和卡片重新对齐：内置 id 保留，所有已命名的自定义角色都参会。
 // 正常情况下改名处理器已经实时同步，这里再做一次兜底，确保 payload 绝不含旧名字。
@@ -966,14 +1289,20 @@ async function expandStructuredTopic() {
       existingCustomAgents(),
     )
 
-    // 输入含义不明：直接红色拦截，绝不覆盖/清空用户当前表单内容。
+    // 安全拦截 / 含义不明：直接红色拦截，绝不覆盖/清空用户当前表单内容。
+    // 后端拒绝原因原样展示；只有「含义不明」才补一句输入建议，安全拦截不误导用户改写。
     if (result?.rejected === true) {
       const reason = trimText(result.reject_reason) || '输入内容含义不明，无法自动补全。'
+      const blocked = reason.includes('系统已拦截')
       expandStats.value = null
       expandTone.value = 'error'
       expandRejected.value = true
-      expandNote.value = `${reason} 建议输入疑问句或对比项，例如「MC好玩还是迷你好玩」。`
-      ElMessage.error('输入含义不明，未进行 AI 补全，已保留原输入')
+      expandNote.value = blocked
+        ? reason
+        : `${reason} 建议输入疑问句或对比项，例如「MC好玩还是迷你好玩」。`
+      ElMessage.error(
+        blocked ? '输入触发安全拦截，未进行 AI 补全，已保留原输入' : '输入含义不明，未进行 AI 补全，已保留原输入',
+      )
       return
     }
 
@@ -1116,6 +1445,50 @@ function startMeeting() {
 }
 
 .page-head { margin-bottom: 18px; }
+.page-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+}
+.page-head-main { min-width: 0; flex: 1 1 420px; }
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+.draft-hint {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #047857;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.reset-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--df-border-strong);
+  border-radius: 7px;
+  background: var(--df-surface);
+  color: var(--df-text-secondary);
+  font-family: var(--df-font);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.reset-btn:hover {
+  border-color: #FCA5A5;
+  color: #B91C1C;
+  background: #FEF2F2;
+}
 .page-eyebrow {
   font-size: 11px;
   font-weight: 600;
@@ -1326,6 +1699,81 @@ function startMeeting() {
 .section-heading { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .section-title { font-size: 12.5px; font-weight: 700; color: var(--df-text); letter-spacing: 0.01em; }
 .section-sub { font-size: 10.5px; line-height: 1.4; color: var(--df-text-muted); }
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.local-role-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--df-border);
+  border-radius: 7px;
+  background: var(--df-surface);
+  color: var(--df-text-secondary);
+  font-family: var(--df-font);
+  font-size: 10.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.local-role-btn:hover { border-color: var(--df-primary); color: var(--df-primary); }
+.mini-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-family: var(--df-mono);
+  font-size: 9.5px;
+  line-height: 1;
+}
+.favorites-panel {
+  margin: 0 0 9px;
+  padding: 8px 10px;
+  border: 1px dashed #BFDBFE;
+  border-radius: 8px;
+  background: #F8FBFF;
+}
+.favorites-empty { font-size: 10.5px; line-height: 1.55; color: var(--df-text-muted); }
+.favorite-list { display: flex; flex-direction: column; gap: 5px; }
+.favorite-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 7px;
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  background: var(--df-surface);
+}
+.favorite-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
+.favorite-name { font-size: 11.5px; font-weight: 600; color: var(--df-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.favorite-role { font-size: 10px; line-height: 1.4; color: var(--df-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fav-import,
+.fav-del {
+  flex: none;
+  border: 0;
+  background: transparent;
+  font-family: var(--df-font);
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.fav-import { color: var(--df-primary); font-weight: 600; }
+.fav-import:hover { text-decoration: underline; }
+.fav-del { color: var(--df-text-muted); }
+.fav-del:hover { color: var(--df-danger); text-decoration: underline; }
+.favorites-tip { margin: 6px 0 0; font-size: 10px; line-height: 1.5; color: var(--df-text-muted); }
 
 .field { margin-bottom: 13px; }
 .field:last-child { margin-bottom: 2px; }
@@ -1401,6 +1849,19 @@ function startMeeting() {
   font-family: var(--df-font);
 }
 .custom-del:hover { color: var(--df-danger); text-decoration: underline; }
+.fav-btn {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--df-text-muted);
+  font-family: var(--df-font);
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 2px 0;
+  white-space: nowrap;
+}
+.fav-btn:hover { color: #B45309; text-decoration: underline; }
+.fav-btn.on { color: #B45309; }
 
 .stance-line {
   display: flex;

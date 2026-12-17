@@ -26,10 +26,38 @@ def _write_json(path: Path, data: Any) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def validate_run_id(run_id: str) -> str:
+    """校验 run_id 不含路径穿越/分隔符，防止 /api/runs/{run_id} 越界读盘。"""
+    text = str(run_id or "").strip()
+    if (
+        not text
+        or text in {".", ".."}
+        or ".." in text
+        or "/" in text
+        or "\\" in text
+        or "\x00" in text
+        or Path(text).name != text
+    ):
+        raise ValueError("非法的运行记录 ID")
+    return text
+
+
+def run_dir_for(runs_dir: str | Path, run_id: str) -> Path:
+    """返回 runs_dir 下经过穿越校验的存档目录（允许目录尚不存在）。"""
+    clean = validate_run_id(run_id)
+    root = Path(runs_dir).resolve()
+    target = (root / clean).resolve()
+    if target.parent != root:
+        raise ValueError("非法的运行记录 ID")
+    return target
+
+
 def save_run(
     state: Mapping[str, Any],
     config: MeetingConfig,
     run_id: str | None = None,
+    *,
+    client_id: str = "",
 ) -> Path:
     runs_dir = Path(config.runs_dir)
     run_id = run_id or new_run_id(config)
@@ -76,12 +104,17 @@ def save_run(
         "stance_options": config_dict.get("stance_options") or [],
         "stance_ready": bool(config_dict.get("stance_options"))
         and any(turn.get("stance_distribution") for turn in state.get("turns", [])),
+        # 浏览器本地生成的匿名标识：只用于「仅看本机」筛选，不参与访问控制。
+        # 空字符串代表 CLI / 旧存档 / 未带客户端标识的公共历史。
+        "owner_client_id": str(client_id or "").strip()[:128],
     }
     _write_json(target / "summary.json", summary)
     return target
 
 
-def list_runs(runs_dir: str = "runs") -> list[dict[str, Any]]:
+def list_runs(
+    runs_dir: str = "runs", *, owner_client_id: str | None = None
+) -> list[dict[str, Any]]:
     root = Path(runs_dir)
     if not root.exists():
         return []
@@ -94,6 +127,10 @@ def list_runs(runs_dir: str = "runs") -> list[dict[str, Any]]:
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
+        if owner_client_id is not None:
+            owner = str(summary.get("owner_client_id") or "")
+            if owner != str(owner_client_id).strip()[:128]:
+                continue
         summary["path"] = str(path)
         items.append(summary)
     return items

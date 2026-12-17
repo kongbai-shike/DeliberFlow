@@ -13,13 +13,15 @@
 from __future__ import annotations
 
 import json
+import os
 import queue
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
@@ -46,7 +48,8 @@ from meeting.config import (  # noqa: E402
     default_stance_options,
 )
 from meeting.graph import iter_meeting  # noqa: E402
-from meeting.store import list_runs, load_run, save_run  # noqa: E402
+from meeting.moderation import check_text_safety, collect_strings  # noqa: E402
+from meeting.store import list_runs, load_run, run_dir_for, save_run  # noqa: E402
 from meeting.strategies import DEFAULT_MODE, strategy_catalog  # noqa: E402
 
 app = FastAPI(title="多智能体圆桌会议 API", version="0.1.0")
@@ -62,6 +65,62 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# ---------- 轻量防护：文本长度上限 + 内存限流 ----------
+
+MAX_TOPIC_LEN = 500
+MAX_CONTEXT_LEN = 2000
+MAX_EXTRA_REQUIREMENTS_LEN = 1000
+MAX_OPTION_LEN = 300
+MAX_TOTAL_TEXT_LEN = 12000
+
+RATE_LIMIT_MAX_REQUESTS = int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "15"))
+RATE_LIMIT_WINDOW_SECONDS = float(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMIT_HITS: dict[str, list[float]] = {}
+
+
+def reset_rate_limiter() -> None:
+    """清空限流窗口（测试 fixture / 运维排障用）。"""
+    with _RATE_LIMIT_LOCK:
+        _RATE_LIMIT_HITS.clear()
+
+
+def _request_client_id(request: Request) -> str:
+    """读取浏览器匿名标识；只作分桶/筛选，不参与访问控制。"""
+    return (request.headers.get("X-Client-Id") or "").strip()[:128]
+
+
+def _rate_limit_bucket(request: Request) -> str:
+    host = request.client.host if request.client else "unknown"
+    client_id = _request_client_id(request)
+    return f"{host}|{client_id}" if client_id else f"ip:{host}"
+
+
+def _enforce_rate_limit(request: Request) -> None:
+    """固定窗口内存限流：按客户端标识/IP 限制单位时间内的请求次数。"""
+    limit = max(int(RATE_LIMIT_MAX_REQUESTS), 1)
+    window = max(float(RATE_LIMIT_WINDOW_SECONDS), 0.001)
+    now = time.monotonic()
+    key = _rate_limit_bucket(request)
+    with _RATE_LIMIT_LOCK:
+        hits = [t for t in _RATE_LIMIT_HITS.get(key, []) if now - t < window]
+        if len(hits) >= limit:
+            retry_after = max(1, int(window - (now - hits[0])))
+            _RATE_LIMIT_HITS[key] = hits
+            raise HTTPException(
+                status_code=429,
+                detail=f"操作过于频繁，请稍后再试（{int(window)} 秒内最多 {limit} 次）。",
+                headers={"Retry-After": str(retry_after)},
+            )
+        hits.append(now)
+        _RATE_LIMIT_HITS[key] = hits
+        if len(_RATE_LIMIT_HITS) > 2048:
+            for stale_key in list(_RATE_LIMIT_HITS):
+                if not [t for t in _RATE_LIMIT_HITS[stale_key] if now - t < window]:
+                    _RATE_LIMIT_HITS.pop(stale_key, None)
 
 
 # ---------- 请求模型 ----------
@@ -92,6 +151,50 @@ class MeetingRequest(BaseModel):
     key_arguments: list[dict[str, Any]] = Field(default_factory=list)
     boundaries: list[str] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _validate_input_limits(self) -> "MeetingRequest":
+        if len(self.topic) > MAX_TOPIC_LEN:
+            raise ValueError(f"论题长度不能超过 {MAX_TOPIC_LEN} 字")
+        if len(self.context) > MAX_CONTEXT_LEN:
+            raise ValueError(f"背景长度不能超过 {MAX_CONTEXT_LEN} 字")
+        if len(self.agenda) > 1000 or len(self.criteria) > 1000:
+            raise ValueError("议程或评价准则文本过长，请精简后重试")
+        if len(self.model) > 100:
+            raise ValueError("model 名称过长")
+        if len(self.options) > 20:
+            raise ValueError("可选方案数量不能超过 20 个")
+        if any(len(str(option)) > MAX_OPTION_LEN for option in self.options):
+            raise ValueError(f"单个方案长度不能超过 {MAX_OPTION_LEN} 字")
+        if len(self.agent_ids) > 20:
+            raise ValueError("参会角色数量过多")
+        if len(self.custom_agents) > 20:
+            raise ValueError("自定义角色数量不能超过 20 个")
+        if len(self.key_arguments) > 20:
+            raise ValueError("核心论点数量不能超过 20 个")
+        if len(self.boundaries) > 20:
+            raise ValueError("讨论边界数量不能超过 20 条")
+        if len(self.stance_options) > 10:
+            raise ValueError("立场档位数量不能超过 10 个")
+        parts: list[Any] = [
+            self.topic,
+            self.context,
+            self.agenda,
+            self.criteria,
+            self.model,
+            self.mode,
+            self.feedback,
+            *self.options,
+            *self.agent_ids,
+        ]
+        parts.extend(
+            collect_strings(
+                [self.custom_agents, self.key_arguments, self.boundaries, self.stance_options]
+            )
+        )
+        if sum(len(str(part)) for part in parts) > MAX_TOTAL_TEXT_LEN:
+            raise ValueError(f"请求文本总量过长（上限 {MAX_TOTAL_TEXT_LEN} 字符），请精简后重试")
+        return self
+
 
 class ExpandTopicRequest(BaseModel):
     """议题延申请求：用户给一句话种子，由模型补齐论题/背景/方案/角色。"""
@@ -99,6 +202,16 @@ class ExpandTopicRequest(BaseModel):
     seed: str
     context: str = ""
     existing_agents: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _validate_input_limits(self) -> "ExpandTopicRequest":
+        if len(self.seed) > MAX_TOPIC_LEN:
+            raise ValueError(f"议题长度不能超过 {MAX_TOPIC_LEN} 字")
+        if len(self.context) > MAX_CONTEXT_LEN:
+            raise ValueError(f"背景长度不能超过 {MAX_CONTEXT_LEN} 字")
+        if sum(len(s) for s in collect_strings(self.existing_agents)) > MAX_TOTAL_TEXT_LEN:
+            raise ValueError("已有角色信息过长，请精简后重试")
+        return self
 
 
 class StructuredTopicExpandRequest(BaseModel):
@@ -113,7 +226,22 @@ class StructuredTopicExpandRequest(BaseModel):
     def _raw_topic_not_blank(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("原始议题不能为空")
+        if len(value) > MAX_TOPIC_LEN:
+            raise ValueError(f"原始议题长度不能超过 {MAX_TOPIC_LEN} 字")
         return value
+
+    @field_validator("extra_requirements")
+    @classmethod
+    def _extra_requirements_limit(cls, value: str) -> str:
+        if len(value) > MAX_EXTRA_REQUIREMENTS_LEN:
+            raise ValueError(f"补充要求长度不能超过 {MAX_EXTRA_REQUIREMENTS_LEN} 字")
+        return value
+
+    @model_validator(mode="after")
+    def _existing_agents_limit(self) -> "StructuredTopicExpandRequest":
+        if sum(len(s) for s in collect_strings(self.existing_agents)) > MAX_TOTAL_TEXT_LEN:
+            raise ValueError("已有角色信息过长，请精简后重试")
+        return self
 
 
 class ParticipantOut(BaseModel):
@@ -320,16 +448,19 @@ def expand_topic(body: ExpandTopicRequest) -> dict[str, Any]:
 
 
 @app.post("/api/topic/expand", response_model=TopicExpandResponse)
-def topic_expand(body: StructuredTopicExpandRequest) -> TopicExpandResponse:
+def topic_expand(
+    body: StructuredTopicExpandRequest, request: Request
+) -> TopicExpandResponse:
     """结构化论题 AI 智能补全：产出论题/背景/角色/核心论点/边界/方案/立场档位。
 
     与旧的 /api/topics/expand 并存（旧接口保持 100% 兼容）。模型挂了同样不抛 500：
     expand_topic_structured 内部降级成确定性兜底并在返回里标记 degraded；
-    输入含义不明时返回 rejected=True + reject_reason（结构字段全空，HTTP 200）；
-    这里只在 raw_topic 空白（Pydantic 校验）时返回 422。
+    违禁/违法内容命中返回 rejected=True + reject_reason（HTTP 200、不调用模型）；
+    输入含义不明时同样返回 rejected=True；raw_topic 空白/超长由 Pydantic 返回 422。
     """
     from meeting.topic import expand_topic_structured as _expand_structured
 
+    _enforce_rate_limit(request)
     try:
         result = _expand_structured(
             body.raw_topic,
@@ -342,7 +473,14 @@ def topic_expand(body: StructuredTopicExpandRequest) -> TopicExpandResponse:
 
 
 @app.post("/api/meetings/stream")
-async def stream_meeting(body: MeetingRequest) -> StreamingResponse:
+async def stream_meeting(body: MeetingRequest, request: Request) -> StreamingResponse:
+    _enforce_rate_limit(request)
+    # 全字段安全审核必须在启动会议线程 / 调用任何模型之前完成。
+    safety = check_text_safety(*collect_strings(body.model_dump()))
+    if not safety.allowed:
+        raise HTTPException(status_code=422, detail=safety.reason)
+
+    client_id = _request_client_id(request)
     try:
         config = _config_from_request(body)
         agent_ids = [a.strip() for a in body.agent_ids if a.strip()]
@@ -369,8 +507,9 @@ async def stream_meeting(body: MeetingRequest) -> StreamingResponse:
         # 会议结束（无论收敛与否）自动存档，便于回看
         if final_state:
             try:
-                path = save_run(final_state, config)
-                yield f"event: message\ndata: {json.dumps({'type': 'saved', 'path': str(path)}, ensure_ascii=False)}\n\n"
+                path = save_run(final_state, config, client_id=client_id)
+                saved = {"type": "saved", "path": str(path), "run_id": path.name}
+                yield f"event: message\ndata: {json.dumps(saved, ensure_ascii=False)}\n\n"
             except Exception as exc:  # noqa: BLE001
                 yield f"event: message\ndata: {json.dumps({'type': 'save_failed', 'message': str(exc)}, ensure_ascii=False)}\n\n"
 
@@ -385,14 +524,24 @@ async def stream_meeting(body: MeetingRequest) -> StreamingResponse:
 
 
 @app.get("/api/runs")
-def runs() -> list[dict[str, Any]]:
-    return list_runs(str(BACKEND_DIR.parent / "runs"))
+def runs(
+    request: Request, scope: str = "all", mine: bool = False
+) -> list[dict[str, Any]]:
+    """历史列表默认公开全部；scope=mine / mine=true 时按 X-Client-Id 筛选本机。"""
+    root = str(BACKEND_DIR.parent / "runs")
+    client_id = _request_client_id(request)
+    if (scope == "mine" or mine) and client_id:
+        return list_runs(root, owner_client_id=client_id)
+    return list_runs(root)
 
 
 @app.get("/api/runs/{run_id}")
 def run_detail(run_id: str) -> dict[str, Any]:
     root = BACKEND_DIR.parent / "runs"
-    target = root / run_id
+    try:
+        target = run_dir_for(root, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not target.exists() or not (target / "summary.json").exists():
         raise HTTPException(status_code=404, detail=f"未找到运行记录：{run_id}")
     return load_run(target)

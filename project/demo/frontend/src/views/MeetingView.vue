@@ -5,6 +5,7 @@
       <div class="head-main">
         <div class="head-tags">
           <span class="df-tag df-tag-primary">{{ modeLabel }}</span>
+          <span v-if="localMode" class="df-tag local-tag">本地副本</span>
           <span v-if="agendaLabel" class="df-tag">{{ agendaLabel }}</span>
           <span v-if="stageText" class="df-tag">{{ stageText }}</span>
         </div>
@@ -39,6 +40,20 @@
         <button v-if="running" class="df-btn df-btn-sm" type="button" @click="stopStream">停止</button>
       </div>
     </header>
+
+    <div v-if="streamError" class="error-banner" role="alert">
+      <div class="error-copy">
+        <div class="error-title">{{ errorTitle }}</div>
+        <p class="error-text">{{ streamError }}</p>
+      </div>
+      <div class="error-actions">
+        <button type="button" class="df-btn df-btn-primary" @click="goFixSetup">返回修改</button>
+        <button type="button" class="df-btn" @click="streamError = ''">留在本页</button>
+      </div>
+    </div>
+    <div v-if="localMode" class="local-mode-hint">
+      当前离线查看本地副本（服务器存档加载失败）
+    </div>
 
     <!-- 校准条件微条：把会前微调带入的讨论边界 / 核心焦点在会议中持续可见 -->
     <div v-if="hasCalibration" class="calibration-strip">
@@ -326,6 +341,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { marked } from 'marked'
 import { fetchRun, streamMeeting } from '../api'
+import { getLocalRun, saveLocalRun } from '../utils/clientStorage'
 import ConsensusChart from '../components/ConsensusChart.vue'
 import StanceBarChart from '../components/StanceBarChart.vue'
 import SpeechCard from '../components/SpeechCard.vue'
@@ -338,6 +354,8 @@ const router = useRouter()
 const finalState = ref(null)
 const running = ref(false)
 const loadingHistory = ref(false)
+const streamError = ref('')
+const localMode = ref(false)
 const result = ref(null)
 const livePayload = ref(null)
 const liveMode = ref(null)
@@ -358,6 +376,14 @@ const startedAt = ref(0)
 const nowTs = ref(Date.now())
 
 // ---------- 数据派生 ----------
+const errorTitle = computed(() => {
+  const text = streamError.value || ''
+  if (text.includes('安全审核') || text.includes('系统已拦截')) return '会议请求被安全审核拦截'
+  if (text.includes('请求过于频繁') || text.includes('过于频繁')) return '操作过于频繁，请稍后再试'
+  if (text.includes('加载存档失败')) return '加载存档失败'
+  if (text.includes('存档失败')) return '会议已结束，但存档失败'
+  return '会议未能启动或中途中断'
+})
 const config = computed(() => result.value?.config || {})
 // 存档/终局的 config 是权威来源；实时流阶段 meeting_start 不携带校准字段，用发起时的 payload 兜底。
 const calibrationSource = computed(() => {
@@ -671,7 +697,15 @@ function stopStream() {
   controller?.abort()
   controller = null
   running.value = false
+  stopClock()
   ElMessage.info('已停止本场会议（已产生的记录保留在页面上）')
+}
+
+function stopClock() {
+  if (clockTimer) {
+    clearInterval(clockTimer)
+    clockTimer = null
+  }
 }
 
 function handleEvent(event) {
@@ -697,22 +731,26 @@ function handleEvent(event) {
     running.value = false
     stopClock()
   } else if (event.type === 'saved') {
-    const id = runIdFromPath(event.path)
+    const id = event.run_id || runIdFromPath(event.path)
     controller = null
+    streamError.value = ''
     if (id) {
+      cacheLocalRun(id)
       router.replace('/meeting/' + encodeURIComponent(id))
       return
     }
     if (finalState.value) result.value = { ...finalState.value, facts: finalState.value.facts || {} }
   } else if (event.type === 'save_failed') {
-    ElMessage.warning('会议已结束，但存档失败：' + (event.message || '未知原因'))
+    streamError.value = '会议已结束，但存档失败：' + (event.message || '未知原因')
+    ElMessage.warning(streamError.value)
     controller = null
     if (finalState.value) result.value = { ...finalState.value, facts: finalState.value.facts || {} }
   } else if (event.type === 'error') {
-
-    ElMessage.error(`会议出错：${event.message}`)
+    streamError.value = event.message || '会议运行中出现未知错误'
+    ElMessage.error(`会议出错：${streamError.value}`)
     running.value = false
     controller = null
+    stopClock()
   }
 }
 
@@ -722,11 +760,56 @@ function runIdFromPath(path) {
   return seg.length ? seg[seg.length - 1] : ''
 }
 
+// 会议存档成功后顺手留一份浏览器本地副本，服务器存档被清理后仍可离线查看。
+function cacheLocalRun(id) {
+  const fallback = finalState.value ? {
+    config: result.value?.config || calibrationSource.value || {},
+    agents: result.value?.agents || agents.value || [],
+    metrics: finalState.value.rounds || [],
+    transcript: finalState.value.turns || [],
+    usage: finalState.value.usage || {},
+    facts: finalState.value.facts || {},
+    report: finalState.value.report || '',
+  } : null
+  fetchRun(id)
+    .then((data) => {
+      if (data) saveLocalRun(id, data)
+      else if (fallback) saveLocalRun(id, fallback)
+    })
+    .catch(() => {
+      if (fallback) saveLocalRun(id, fallback)
+    })
+}
+
+function goFixSetup() {
+  controller?.abort()
+  controller = null
+  running.value = false
+  stopClock()
+  streamError.value = ''
+  router.push('/setup')
+}
+
+function applyLoadedRun(data) {
+  const rounds = data.metrics || []
+  result.value = {
+    config: data.config || {},
+    agents: data.agents || [],
+    rounds,
+    report: data.report || '',
+    usage: data.usage || {},
+    facts: data.facts || {},
+  }
+  activeTab.value = 's2'
+}
+
 function startStream(payload) {
   running.value = true
   startedAt.value = Date.now()
   nowTs.value = Date.now()
   result.value = null
+  streamError.value = ''
+  localMode.value = false
   livePayload.value = payload && typeof payload === 'object' ? payload : null
   calibrationOpen.value = false
   liveRounds.value = []
@@ -739,9 +822,11 @@ function startStream(payload) {
   controller = streamMeeting(payload, {
     onEvent: handleEvent,
     onError: (err) => {
-      ElMessage.error(`连接失败：${err.message}`)
+      streamError.value = err?.message || '网络连接失败'
+      ElMessage.error(`连接失败：${streamError.value}`)
       running.value = false
       controller = null
+      stopClock()
     },
   })
 }
@@ -750,20 +835,22 @@ async function loadRun(runId) {
   loadingHistory.value = true
   livePayload.value = null
   calibrationOpen.value = false
+  localMode.value = false
+  streamError.value = ''
   try {
     const data = await fetchRun(runId)
-    const rounds = data.metrics || []
-    result.value = {
-      config: data.config || {},
-      agents: data.agents || [],
-      rounds,
-      report: data.report || '',
-      usage: data.usage || {},
-      facts: data.facts || {},
-    }
-    activeTab.value = 's2'
+    applyLoadedRun(data)
   } catch (err) {
-    ElMessage.error(`加载失败：${err.message}`)
+    // 服务器存档不可用：尝试当前浏览器的本地副本（离线只读）。
+    const local = getLocalRun(runId)
+    if (local) {
+      applyLoadedRun(local)
+      localMode.value = true
+      ElMessage.info('服务器存档不可用，已加载当前离线副本')
+    } else {
+      streamError.value = `加载存档失败：${err?.message || '未知错误'}`
+      ElMessage.error(streamError.value)
+    }
   } finally {
     loadingHistory.value = false
   }
@@ -835,6 +922,36 @@ onUnmounted(() => {
 .kpi { text-align: right; }
 .kpi-label { font-size: 10.5px; color: var(--df-text-muted); margin-bottom: 2px; }
 .kpi-value { font-size: 14px; font-weight: 600; color: var(--df-text); white-space: nowrap; }
+
+/* ---------- 错误提示 / 本地副本 ---------- */
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin: -2px 0 12px;
+  padding: 11px 14px;
+  border: 1px solid #FCA5A5;
+  border-left: 3px solid #DC2626;
+  border-radius: var(--df-radius-sm);
+  background: #FEF2F2;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.06);
+}
+.error-copy { min-width: 0; flex: 1 1 auto; }
+.error-title { margin-bottom: 3px; font-size: 12.5px; font-weight: 700; color: #B91C1C; }
+.error-text { margin: 0; font-size: 12px; line-height: 1.6; color: #991B1B; overflow-wrap: anywhere; }
+.error-actions { flex: none; display: flex; gap: 6px; flex-wrap: wrap; }
+.local-mode-hint {
+  margin: -2px 0 12px;
+  padding: 6px 11px;
+  border: 1px solid #FDE68A;
+  border-radius: var(--df-radius-sm);
+  background: #FFFBEB;
+  color: #92400E;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.local-tag { border-color: #FDE68A; background: #FFFBEB; color: #B45309; }
 
 /* ---------- 校准条件微条 ---------- */
 .calibration-strip {
@@ -1171,6 +1288,7 @@ onUnmounted(() => {
 
 @media (max-width: 640px) {
   .meeting-page { padding: 12px 12px 28px; }
+  .error-banner { flex-direction: column; gap: 8px; }
   .calibration-toggle { flex-wrap: wrap; gap: 5px 10px; }
   .cal-preview { flex-basis: 100%; order: 5; white-space: normal; }
   .cal-block { flex-direction: column; gap: 4px; }

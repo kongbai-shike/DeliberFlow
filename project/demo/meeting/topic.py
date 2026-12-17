@@ -23,6 +23,7 @@ from typing import Any, Mapping, Sequence
 
 from .config import default_stance_options, normalize_stance_options
 from .llm import LLMClient, LLMError
+from .moderation import check_text_safety, collect_strings
 from .prompts import (
     TOPIC_EXPAND_SYSTEM,
     TOPIC_STRUCTURED_SYSTEM,
@@ -233,6 +234,9 @@ def expand_topic(
     seed_text = _clean(seed)
     if not seed_text:
         raise ValueError("议题不能为空")
+    safety = check_text_safety(seed_text, context, *collect_strings(existing))
+    if not safety.allowed:
+        raise ValueError(safety.reason)
 
     degraded = False
     reason = ""
@@ -688,6 +692,11 @@ def expand_topic_structured(
     if not seed_text:
         raise ValueError("原始议题不能为空")
     requirements = _clean(extra_requirements)
+
+    # 安全审核必须先于任何模型调用与结构校验：命中直接拒识，不兜底、不回显原词。
+    safety = check_text_safety(seed_text, requirements, *collect_strings(existing))
+    if not safety.allowed:
+        return _rejected_expansion(safety.reason)
 
     precheck_reason = _detect_unclear_input(seed_text, requirements)
     if precheck_reason is not None:

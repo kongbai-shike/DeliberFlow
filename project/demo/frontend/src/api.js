@@ -1,15 +1,42 @@
+import { getClientId } from './utils/clientStorage'
+
 const BASE = '/api'
 
-async function request(path, options = {}) {
-  const res = await fetch(`${BASE}${path}`, options)
-  if (!res.ok) {
-    let detail = res.statusText
-    try {
-      const data = await res.json()
-      detail = data.detail || detail
-    } catch (_) {}
-    throw new Error(detail)
+function withClientHeaders(headers = {}) {
+  return { 'X-Client-Id': getClientId(), ...headers }
+}
+
+function detailText(detail, fallback) {
+  if (Array.isArray(detail)) {
+    const text = detail
+      .map((item) => (typeof item === 'string' ? item : item?.msg || item?.message || ''))
+      .filter(Boolean)
+      .join('；')
+    return text || fallback
   }
+  if (detail && typeof detail === 'object') {
+    return detail.msg || detail.message || detail.detail || fallback
+  }
+  return detail ? String(detail) : fallback
+}
+
+async function readError(res) {
+  let message = res.statusText || `HTTP ${res.status}`
+  try {
+    const data = await res.json()
+    message = detailText(data?.detail, message)
+  } catch (_) {}
+  const error = new Error(message)
+  error.status = res.status
+  return error
+}
+
+async function request(path, options = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    ...options,
+    headers: withClientHeaders(options.headers || {}),
+  })
+  if (!res.ok) throw await readError(res)
   return res.json()
 }
 
@@ -17,8 +44,9 @@ export function fetchMeta() {
   return request('/meta')
 }
 
-export function fetchRuns() {
-  return request('/runs')
+export function fetchRuns(options = {}) {
+  const scope = options?.scope === 'mine' ? '?scope=mine' : ''
+  return request(`/runs${scope}`)
 }
 
 export function fetchRun(runId) {
@@ -27,7 +55,7 @@ export function fetchRun(runId) {
 
 // 议题延申：把用户的一句话想法补成完整会议配置。
 // 后端在模型失败时会降级返回兜底结果（degraded=true），所以这里
-// 不该把非 2xx 之外的情况当错误——只有种子为空才真的 422。
+// 不该把非 2xx 之外的情况当错误——只有种子为空或内容被拦截才真 422。
 export function expandTopicApi(seed, context = '', existingAgents = []) {
   return request('/topics/expand', {
     method: 'POST',
@@ -42,7 +70,8 @@ export function expandTopicApi(seed, context = '', existingAgents = []) {
 
 // 结构化论题补全：返回论题/背景/角色/核心论点/边界/方案/立场档位。
 // 字段与 meeting/topic.py 的 normalize_structured_expansion 一致，
-// 模型不可用时后端仍返回 degraded=true 的兜底结构，调用方据此温和提示。
+// 模型不可用时后端仍返回 degraded=true 的兜底结构；违禁/含义不明返回 rejected=true；
+// 只有 raw_topic 空白/超长等输入问题才是 HTTP 422。
 export function expandStructuredTopicApi(rawTopic, extraRequirements = '', existingAgents = []) {
   return request('/topic/expand', {
     method: 'POST',
@@ -59,13 +88,13 @@ export function streamMeeting(payload, handlers) {
   const controller = new AbortController()
   fetch('/api/meetings/stream', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: withClientHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
     signal: controller.signal,
   })
-    .then((res) => {
+    .then(async (res) => {
       if (!res.ok || !res.body) {
-        throw new Error(`HTTP ${res.status}`)
+        throw await readError(res)
       }
       const reader = res.body.getReader()
       const decoder = new TextDecoder()

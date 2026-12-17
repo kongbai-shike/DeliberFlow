@@ -4,7 +4,7 @@
       <div class="page-eyebrow">历史存档</div>
       <h1 class="page-title">每一场会，都留有完整过程</h1>
       <p class="page-lede">
-        每场会议都在 <code>runs/</code> 下留一份完整存档：配置、逐轮发言、立场分布、指标与报告。点任意一场回看当时是怎么谈的，而不只是最后结论。
+        每场会议都在 <code>runs/</code> 下留一份完整存档：配置、逐轮发言、立场分布、指标与报告。点任意一场回看当时是怎么谈的，而不只是最后结论。当前浏览器还会额外保存一份本地副本，方便离线查看。
       </p>
     </header>
 
@@ -31,7 +31,37 @@
       />
     </div>
 
-    <div class="summary-strip" v-if="runs.length">
+    <div class="scope-bar">
+      <div class="scope-chips" role="tablist" aria-label="按存档来源筛选">
+        <button
+          type="button"
+          class="scope-chip"
+          :class="{ on: scope === 'all' }"
+          @click="scope = 'all'"
+        >
+          全部存档 <span class="filter-count">{{ runs.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="scope-chip"
+          :class="{ on: scope === 'mine' }"
+          @click="scope = 'mine'"
+        >
+          仅看本机 <span class="filter-count">{{ mineCount }}</span>
+        </button>
+      </div>
+      <span class="scope-note">本地副本仅保存在当前浏览器，公开历史存档仍可正常访问</span>
+      <button v-if="localCount" type="button" class="local-clear-btn" @click="clearLocal">
+        清空本地存档（{{ localCount }}）
+      </button>
+    </div>
+
+    <div v-if="loadError" class="load-error" role="alert">
+      <span>{{ loadError }}</span>
+      <button type="button" class="df-btn df-btn-sm" @click="loadRuns">重试</button>
+    </div>
+
+    <div class="summary-strip" v-if="visibleRuns.length">
       <div class="strip-item">
         <span class="strip-label">总场次</span>
         <span class="strip-value num">{{ runs.length }}</span>
@@ -67,14 +97,26 @@
           <div class="run-meta">
             <span class="mode-badge" :data-mode="row.mode">{{ modeLabel(row.mode) }}</span>
             <span class="meta-item">{{ formatTime(row.created_at) }}</span>
-            <span class="meta-item">{{ row.rounds_held }} 轮</span>
-            <span class="meta-item">{{ row.unresolved_count }} 条未解决异议</span>
+            <span class="meta-item">{{ row.rounds_held ?? 0 }} 轮</span>
+            <span class="meta-item">{{ row.unresolved_count ?? 0 }} 条未解决异议</span>
             <span v-if="row.stance_ready" class="stance-badge">细粒度立场</span>
             <span v-else-if="row.stance_options && row.stance_options.length" class="stance-badge muted">立场已配置 · 旧数据</span>
+            <span v-if="row.source === 'local'" class="local-badge">仅本机副本</span>
+            <span v-else-if="row.hasLocalCopy" class="local-badge soft">已存本地副本</span>
           </div>
         </div>
 
         <div class="run-side">
+          <button
+            v-if="row.hasLocalCopy"
+            type="button"
+            class="local-del-btn"
+            title="只删除当前浏览器里的本地副本，不影响服务器存档"
+            @click.stop="removeLocalCopy(row)"
+            @keydown.stop
+          >
+            删除本地副本
+          </button>
           <div class="consensus-box">
             <div class="consensus-num num">{{ Number(row.consensus).toFixed(2) }}</div>
             <div class="consensus-bar">
@@ -95,7 +137,9 @@
       </article>
     </div>
 
-    <p v-else-if="runs.length" class="empty-note">没有符合筛选的场次。换个关键词或清掉筛选试试。</p>
+    <p v-else-if="visibleRuns.length" class="empty-note">没有符合筛选的场次。换个关键词或清掉筛选试试。</p>
+    <p v-else-if="scope === 'mine' && !loadError" class="empty-note">本机还没有可显示的存档。开一场会议，或切回「全部存档」查看公开记录。</p>
+    <p v-else-if="loadError" class="empty-note">暂时读不到存档，请稍后点击上方「重试」。</p>
     <p v-else class="empty-note">还没有历史运行。跑一场会议后，这里会留下完整存档。</p>
   </div>
 </template>
@@ -103,13 +147,21 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { fetchRuns } from '../api'
+import {
+  clearLocalRuns,
+  deleteLocalRun,
+  getClientId,
+  listLocalRuns,
+} from '../utils/clientStorage'
 
 const router = useRouter()
 const runs = ref([])
 const loading = ref(false)
+const loadError = ref('')
 const modeFilter = ref('all')
+const scope = ref('all')
 const keyword = ref('')
 
 const MODE_LABELS = {
@@ -119,11 +171,23 @@ const MODE_LABELS = {
   single_round: '投票聚合',
 }
 
+const clientId = getClientId()
+
+function isMine(row) {
+  return row.source === 'local' || (Boolean(row.owner_client_id) && row.owner_client_id === clientId)
+}
+
+const visibleRuns = computed(() =>
+  scope.value === 'mine' ? runs.value.filter(isMine) : runs.value
+)
+const mineCount = computed(() => runs.value.filter(isMine).length)
+const localCount = computed(() => runs.value.filter((row) => row.hasLocalCopy).length)
+
 const modeChips = computed(() => {
   const count = (id) =>
     id === 'all'
-      ? runs.value.length
-      : runs.value.filter((r) => normalizeMode(r.mode) === id).length
+      ? visibleRuns.value.length
+      : visibleRuns.value.filter((r) => normalizeMode(r.mode) === id).length
   return [
     { id: 'all', label: '全部', count: count('all') },
     { id: 'delphi', label: '同步德尔菲', count: count('delphi') },
@@ -134,20 +198,20 @@ const modeChips = computed(() => {
 
 const filteredRuns = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  return runs.value.filter((row) => {
+  return visibleRuns.value.filter((row) => {
     if (modeFilter.value !== 'all' && normalizeMode(row.mode) !== modeFilter.value) return false
     if (kw && !String(row.topic || '').toLowerCase().includes(kw)) return false
     return true
   })
 })
 
-const convergedCount = computed(() => runs.value.filter((r) => r.status === 'converged').length)
+const convergedCount = computed(() => visibleRuns.value.filter((r) => r.status === 'converged').length)
 const avgConsensus = computed(() => {
-  if (!runs.value.length) return '—'
-  const sum = runs.value.reduce((acc, r) => acc + Number(r.consensus || 0), 0)
-  return (sum / runs.value.length).toFixed(2)
+  if (!visibleRuns.value.length) return '—'
+  const sum = visibleRuns.value.reduce((acc, r) => acc + Number(r.consensus || 0), 0)
+  return (sum / visibleRuns.value.length).toFixed(2)
 })
-const topicCount = computed(() => new Set(runs.value.map((r) => r.topic)).size)
+const topicCount = computed(() => new Set(visibleRuns.value.map((r) => r.topic)).size)
 
 function normalizeMode(mode) {
   return mode === 'single_round' ? 'vote' : mode || 'delphi'
@@ -167,16 +231,94 @@ function openRun(row) {
   router.push(`/meeting/${encodeURIComponent(row.run_id)}`)
 }
 
-onMounted(async () => {
-  loading.value = true
-  try {
-    runs.value = await fetchRuns()
-  } catch (err) {
-    ElMessage.error(`加载失败：${err.message}`)
-  } finally {
-    loading.value = false
+function normalizeSummary(row) {
+  return {
+    ...row,
+    mode: row.mode || 'delphi',
+    consensus: row.consensus ?? 0,
+    rounds_held: row.rounds_held ?? 0,
+    unresolved_count: row.unresolved_count ?? 0,
+    stance_options: Array.isArray(row.stance_options) ? row.stance_options : [],
   }
-})
+}
+
+// 合并服务器公开存档与当前浏览器本地副本：同 run_id 只显示一条，但两边都标记。
+function mergeRuns(serverRuns, localRuns) {
+  const localIds = new Set(localRuns.map((row) => row.run_id))
+  const serverIds = new Set(serverRuns.map((row) => row.run_id))
+  const merged = []
+  for (const row of serverRuns) {
+    if (!row?.run_id) continue
+    merged.push({
+      ...normalizeSummary(row),
+      source: 'server',
+      hasLocalCopy: localIds.has(row.run_id),
+    })
+  }
+  for (const row of localRuns) {
+    if (!row?.run_id || serverIds.has(row.run_id)) continue
+    merged.push({
+      ...normalizeSummary(row),
+      source: 'local',
+      hasLocalCopy: true,
+    })
+  }
+  return merged.sort((a, b) =>
+    String(b.created_at || b.saved_at || '').localeCompare(String(a.created_at || a.saved_at || ''))
+  )
+}
+
+async function loadRuns() {
+  loading.value = true
+  loadError.value = ''
+  let serverRuns = []
+  try {
+    serverRuns = await fetchRuns()
+  } catch (err) {
+    loadError.value = `服务器存档读取失败：${err?.message || '网络错误'}。你仍可查看当前浏览器的本地副本。`
+    serverRuns = []
+  }
+  let localRuns = []
+  try {
+    localRuns = listLocalRuns()
+  } catch (_) {
+    localRuns = []
+  }
+  runs.value = mergeRuns(serverRuns, localRuns)
+  loading.value = false
+}
+
+async function removeLocalCopy(row) {
+  try {
+    await ElMessageBox.confirm(
+      '仅删除当前浏览器里的本地副本，服务器上的公开存档不受影响。',
+      '删除本地副本',
+      { confirmButtonText: '删除本地副本', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch (_) {
+    return
+  }
+  deleteLocalRun(row.run_id)
+  ElMessage.success('已删除本地副本')
+  await loadRuns()
+}
+
+async function clearLocal() {
+  try {
+    await ElMessageBox.confirm(
+      '将清空当前浏览器保存的全部本地会议副本，不影响服务器存档。',
+      '清空本地存档',
+      { confirmButtonText: '清空', cancelButtonText: '取消', type: 'warning' }
+    )
+  } catch (_) {
+    return
+  }
+  clearLocalRuns()
+  ElMessage.success('已清空本地存档')
+  await loadRuns()
+}
+
+onMounted(loadRuns)
 </script>
 
 <style scoped>
@@ -243,6 +385,67 @@ onMounted(async () => {
 .filter-chip.on .filter-count { color: #1D4ED8; }
 .search { max-width: 260px; margin-left: auto; }
 
+.scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: -4px 0 12px;
+}
+.scope-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.scope-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  background: var(--df-surface);
+  color: var(--df-text-secondary);
+  font-family: var(--df-font);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.scope-chip:hover { border-color: var(--df-border-strong); }
+.scope-chip.on {
+  border-color: #BFDBFE;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-weight: 600;
+}
+.scope-chip.on .filter-count { color: #1D4ED8; }
+.scope-note { font-size: 11px; color: var(--df-text-muted); }
+.local-clear-btn {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  background: var(--df-surface);
+  color: var(--df-text-secondary);
+  font-family: var(--df-font);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.local-clear-btn:hover { color: #B45309; border-color: #FDE68A; background: #FFFBEB; }
+.load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid #FCA5A5;
+  border-left: 3px solid #DC2626;
+  border-radius: var(--df-radius-sm);
+  background: #FEF2F2;
+  color: #991B1B;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .summary-strip { display: flex; gap: 22px; margin: 4px 0 16px; flex-wrap: wrap; }
 .strip-item { display: flex; align-items: baseline; gap: 6px; }
 .strip-label { font-size: 11.5px; color: var(--df-text-muted); }
@@ -304,6 +507,21 @@ onMounted(async () => {
   border: 1px solid #BFDBFE;
 }
 .stance-badge.muted { color: var(--df-text-muted); border-color: var(--df-border); background: #F8FAFC; }
+.local-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: #92400E;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+}
+.local-badge.soft {
+  color: var(--df-text-secondary);
+  background: var(--df-surface-subtle);
+  border-color: var(--df-border);
+}
 
 .run-side {
   display: flex;
@@ -311,6 +529,20 @@ onMounted(async () => {
   gap: 18px;
   flex: none;
 }
+.local-del-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--df-text-muted);
+  font-family: var(--df-font);
+  font-size: 10.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.local-del-btn:hover { color: #B45309; border-color: #FDE68A; background: #FFFBEB; }
 .consensus-box { width: 96px; text-align: right; }
 .consensus-num { font-size: 15px; font-weight: 700; color: var(--df-text); }
 .consensus-bar {
@@ -355,9 +587,11 @@ onMounted(async () => {
 
 @media (max-width: 900px) {
   .search { margin-left: 0; max-width: none; width: 100%; }
+  .local-clear-btn { margin-left: 0; }
   .run-card { flex-direction: column; align-items: stretch; gap: 10px; }
   .run-topic { white-space: normal; }
-  .run-side { justify-content: space-between; }
+  .run-side { justify-content: space-between; flex-wrap: wrap; }
+  .local-del-btn { order: 3; }
   .consensus-box { text-align: left; }
   .verdict { align-items: flex-end; }
 }
