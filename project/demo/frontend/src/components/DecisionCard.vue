@@ -2,7 +2,7 @@
   <section class="decision-card df-card">
     <div class="decision-head">
       <span class="df-card-title">决策裁定</span>
-      <span v-if="decision" class="verdict-pill" :class="`tone-${decision.tone || 'muted'}`">
+      <span v-if="decision" class="verdict-pill" :class="`tone-${toneClass}`">
         {{ decision.label }}
       </span>
       <span v-else class="df-tag">待报告</span>
@@ -24,6 +24,20 @@
 
       <div v-if="decision.split_signal" class="split-signal">
         ⚠ {{ decision.split_signal.note }}
+      </div>
+
+      <div v-if="conditions.length" class="decision-note conditions">
+        <div class="decision-note-title">执行前置条件</div>
+        <ol class="decision-note-list">
+          <li v-for="(line, idx) in conditions" :key="`condition-${idx}`">{{ line }}</li>
+        </ol>
+      </div>
+
+      <div v-if="overturn.length" class="decision-note overturn">
+        <div class="decision-note-title">翻案触发条件</div>
+        <ul class="decision-note-list">
+          <li v-for="(line, idx) in overturn" :key="`overturn-${idx}`">{{ line }}</li>
+        </ul>
       </div>
 
       <div class="dissent-block">
@@ -60,8 +74,38 @@ const props = defineProps({
 })
 defineEmits(['jump'])
 
+const TONE_MAP = {
+  go: 'success',
+  hold: 'warning',
+  stop: 'danger',
+  flat: 'muted',
+  success: 'success',
+  warning: 'warning',
+  danger: 'danger',
+  info: 'info',
+  muted: 'muted',
+}
+
 const decision = computed(() => props.facts?.decision || null)
 const dissentRows = computed(() => decision.value?.dissent || [])
+
+const toneClass = computed(() => {
+  const raw = String(decision.value?.tone || '').trim().toLowerCase()
+  if (TONE_MAP[raw]) return TONE_MAP[raw]
+  const label = String(decision.value?.label || '')
+  if (label.includes('条件')) return 'warning'
+  if (label.includes('暂缓') || label.includes('升级')) return 'danger'
+  if (label.includes('基线')) return 'muted'
+  return 'success'
+})
+
+const conditions = computed(() => (Array.isArray(decision.value?.conditions) ? decision.value.conditions : [])
+  .filter((line) => line !== null && line !== undefined && String(line).trim())
+  .map((line) => String(line)))
+
+const overturn = computed(() => (Array.isArray(decision.value?.overturn) ? decision.value.overturn : [])
+  .filter((line) => line !== null && line !== undefined && String(line).trim())
+  .map((line) => String(line)))
 </script>
 
 <style scoped>
@@ -134,6 +178,33 @@ const dissentRows = computed(() => decision.value?.dissent || [])
   font-size: 11.5px;
   line-height: 1.6;
 }
+
+.decision-note {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--df-border);
+  border-left: 2px solid #F59E0B;
+  border-radius: 8px;
+  background: #FFFDF7;
+}
+.decision-note.overturn {
+  border-left-color: #E11D48;
+  background: #FFF9FA;
+}
+.decision-note-title {
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--df-text);
+}
+.decision-note-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--df-text-secondary);
+}
+.decision-note-list li + li { margin-top: 2px; }
 
 .dissent-title {
   font-size: 12px;

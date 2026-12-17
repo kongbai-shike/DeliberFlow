@@ -101,6 +101,8 @@
     <div v-else class="meeting-grid">
       <!-- 左列：时间线 -->
       <section ref="timelineEl" class="timeline-col">
+        <OutcomeSummaryCard v-if="hasOutcome" :facts="facts" :rounds="allRounds" />
+
         <div v-for="block in blocks" :key="block.round" class="round-block">
           <div class="round-divider">
             <span class="round-chip">{{ block.round === 0 ? '开场轮' : `第 ${block.round} 轮` }}</span>
@@ -308,7 +310,7 @@
               <button class="df-btn df-btn-sm df-btn-ghost" type="button" @click="exportConsensus">导出</button>
             </div>
             <div class="panel-body">
-              <ConsensusChart ref="consensusRef" :rounds="allRounds" :threshold="threshold" :height="212" />
+              <ConsensusChart ref="consensusRef" :rounds="allRounds" :threshold="threshold" :height="236" />
             </div>
           </section>
 
@@ -323,7 +325,7 @@
                 :rounds="allRounds"
                 :stance-options="stanceOptions"
                 :agents="agents"
-                :height="196"
+                :height="208"
               />
             </div>
           </section>
@@ -346,6 +348,7 @@ import ConsensusChart from '../components/ConsensusChart.vue'
 import StanceBarChart from '../components/StanceBarChart.vue'
 import SpeechCard from '../components/SpeechCard.vue'
 import DecisionCard from '../components/DecisionCard.vue'
+import OutcomeSummaryCard from '../components/OutcomeSummaryCard.vue'
 import { getRoleColor } from '../utils/roleColor'
 
 const route = useRoute()
@@ -465,6 +468,9 @@ const allRounds = computed(() => {
   if (result.value?.rounds?.length) return result.value.rounds
   return liveRounds.value
 })
+
+// 讨论进行中不展示终局摘要；等 facts.decision 就绪后再出现（历史回看与实时结束共用同一入口）。
+const hasOutcome = computed(() => Boolean(facts.value?.decision) && !running.value)
 
 const currentRound = computed(() => {
   const rounds = allRounds.value

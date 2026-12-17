@@ -1,38 +1,47 @@
 <template>
-  <div class="stance-wrap">
-    <div v-if="availableRounds.length > 1" class="stance-switch">
-      <button
-        v-for="item in availableRounds"
-        :key="item.round"
-        class="stance-round"
-        :class="{ active: !followLatest && pickedRound === item.round }"
-        type="button"
-        @click="pickRound(item.round)"
-      >
-        {{ item.round === 0 ? '开场' : `R${item.round}` }}
-      </button>
-      <button
-        class="stance-round stance-follow"
-        :class="{ active: followLatest }"
-        type="button"
-        @click="followLatestMode"
-      >
-        跟随最新
-      </button>
+  <div class="stance-shell">
+    <div v-if="availableRounds.length" class="stance-toolbar">
+      <div class="stance-mode-tabs" role="tablist" aria-label="立场图表视图">
+        <button
+          type="button"
+          role="tab"
+          class="stance-mode"
+          :class="{ active: viewMode === 'role' }"
+          :aria-selected="viewMode === 'role'"
+          @click="setViewMode('role')"
+        >角色分布</button>
+        <button
+          type="button"
+          role="tab"
+          class="stance-mode"
+          :class="{ active: viewMode === 'evolution' }"
+          :aria-selected="viewMode === 'evolution'"
+          @click="setViewMode('evolution')"
+        >轮次演变</button>
+      </div>
+      <div v-if="viewMode === 'role' && availableRounds.length > 1" class="stance-rounds" role="group" aria-label="选择轮次">
+        <button
+          v-for="item in availableRounds"
+          :key="item.round"
+          type="button"
+          class="stance-round"
+          :class="{ active: !followLatest && Number(pickedRound) === Number(item.round) }"
+          @click="pickRound(item.round)"
+        >{{ roundShortLabel(item.round) }}</button>
+        <button type="button" class="stance-round" :class="{ active: followLatest }" @click="latest">最新</button>
+      </div>
     </div>
-
-    <div
-      ref="host"
-      class="stance-chart"
-      :style="{ height: emptyNote ? '0px' : height + 'px' }"
-    ></div>
-    <div v-if="emptyNote" class="stance-empty">{{ emptyNote }}</div>
+    <div class="stance-stage">
+      <div ref="host" class="stance-chart" :style="{ height: `${height}px` }"></div>
+      <p v-if="emptyNote" class="stance-empty">{{ emptyNote }}</p>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts'
+import { getRoleColor } from '../utils/roleColor'
 
 const props = defineProps({
   rounds: { type: Array, default: () => [] },
@@ -41,171 +50,222 @@ const props = defineProps({
   height: { type: Number, default: 208 },
 })
 
-const STANCE_PALETTE = ['#3B82F6', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899']
-
 const host = ref(null)
+let chart = null
+let resizeObserver = null
+
+const viewMode = ref('role')
 const followLatest = ref(true)
 const pickedRound = ref(null)
-let chart = null
-let ro = null
 
-const availableRounds = computed(() =>
-  (props.rounds || []).filter((r) => r && r.round !== undefined),
-)
+const STANCE_COLORS = ['#2563EB', '#059669', '#D97706', '#7C3AED', '#0D9488', '#DB2777', '#0284C7', '#EA580C']
+
+function isObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function toNumber(value) {
+  if (value === null || value === undefined || value === '') return null
+  const n = Number(value)
+  return Number.isFinite(n) ? n : null
+}
+
+function formatPercent(value, digits = 0) {
+  if (value === null || value === undefined) return '—'
+  const n = Number(value)
+  if (!Number.isFinite(n)) return '—'
+  return `${(n * 100).toFixed(digits)}%`
+}
+
+function roundLabel(round) {
+  return Number(round) === 0 ? '开场' : `第 ${round} 轮`
+}
+
+function roundShortLabel(round) {
+  return Number(round) === 0 ? '开场' : `第${round}轮`
+}
+
+const availableRounds = computed(() => (Array.isArray(props.rounds) ? props.rounds : [])
+  .map((round, index) => {
+    if (!round || typeof round !== 'object') return null
+    const n = Number(round.round)
+    return { ...round, round: Number.isFinite(n) ? n : index }
+  })
+  .filter(Boolean))
 
 const current = computed(() => {
-  const list = availableRounds.value
-  if (!list.length) return null
-  if (followLatest.value) return list[list.length - 1]
-  return list.find((r) => r.round === pickedRound.value) || list[list.length - 1]
+  const rounds = availableRounds.value
+  if (!rounds.length) return null
+  if (followLatest.value) return rounds[rounds.length - 1]
+  return rounds.find((item) => Number(item.round) === Number(pickedRound.value)) || rounds[rounds.length - 1]
 })
+
+function normalizeStanceList(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((item) => {
+      if (item && typeof item === 'object') {
+        const id = String(item.id ?? item.value ?? item.name ?? '')
+        const label = String(item.label ?? item.name ?? id)
+        return { id, label, short_label: String(item.short_label ?? item.label ?? id) }
+      }
+      const text = String(item ?? '')
+      return { id: text, label: text, short_label: text }
+    })
+    .filter((item) => item.id)
+}
 
 const stanceList = computed(() => {
-  const list = props.stanceOptions || []
-  if (list.length) return list
-  // 兜底：老存档没有 stance_options 时，从当前轮数据里反推 id 顺序。
-  const record = current.value
-  return Object.keys(record?.stance_dist || {}).map((id) => ({ id, label: id }))
+  if (Array.isArray(props.stanceOptions) && props.stanceOptions.length) {
+    return normalizeStanceList(props.stanceOptions)
+  }
+  const fromRounds = availableRounds.value
+    .map((item) => item.stance_options)
+    .find((list) => Array.isArray(list) && list.length)
+  if (fromRounds) return normalizeStanceList(fromRounds)
+
+  const ids = []
+  const seen = new Set()
+  for (const round of availableRounds.value) {
+    for (const source of [round.mean_stance, round.stance_dist]) {
+      if (!isObject(source)) continue
+      for (const id of Object.keys(source)) {
+        if (!seen.has(id)) {
+          seen.add(id)
+          ids.push(id)
+        }
+      }
+    }
+    if (isObject(round.agent_stances)) {
+      for (const dist of Object.values(round.agent_stances)) {
+        if (!isObject(dist)) continue
+        for (const id of Object.keys(dist)) {
+          if (!seen.has(id)) {
+            seen.add(id)
+            ids.push(id)
+          }
+        }
+      }
+    }
+  }
+  return ids.map((id) => ({ id, label: id, short_label: id }))
 })
 
-const agentRows = computed(() => props.agents || [])
+const agentRows = computed(() => {
+  let source = Array.isArray(props.agents) ? props.agents : []
+  if (!source.length && Array.isArray(current.value?.agents)) source = current.value.agents
+  if (!source.length && isObject(current.value?.agent_stances)) source = Object.keys(current.value.agent_stances)
+  return source
+    .map((agent, index) => {
+      if (agent && typeof agent === 'object') {
+        const id = String(agent.id ?? agent.agent_id ?? `agent-${index}`)
+        return { key: id, label: String(agent.name || agent.role || id), color: getRoleColor(id) }
+      }
+      const id = String(agent ?? `agent-${index}`)
+      return { key: id, label: id, color: getRoleColor(id) }
+    })
+    .filter((row) => row.key)
+})
 
 const hasData = computed(() => {
-  const r = current.value
-  if (!r) return false
-  return Boolean(r.agent_stances && Object.keys(r.agent_stances).length)
+  const record = current.value
+  if (!record || !isObject(record.agent_stances)) return false
+  const keys = Object.keys(record.agent_stances)
+  if (!keys.length) return false
+  if (!agentRows.value.length) return false
+  return agentRows.value.some((row) => Object.prototype.hasOwnProperty.call(record.agent_stances, row.key))
+})
+
+function meanValue(record, stanceId) {
+  const mean = isObject(record?.mean_stance) ? record.mean_stance : null
+  if (mean && Object.prototype.hasOwnProperty.call(mean, stanceId)) return toNumber(mean[stanceId])
+  const dist = isObject(record?.stance_dist) ? record.stance_dist : null
+  if (dist && Object.prototype.hasOwnProperty.call(dist, stanceId)) return toNumber(dist[stanceId])
+  return null
+}
+
+const evolutionData = computed(() => {
+  const rounds = availableRounds.value
+  if (!rounds.length) return null
+
+  // 1) 优先 mean_stance / stance_dist
+  if (stanceList.value.length) {
+    const usedNames = new Set()
+    const series = stanceList.value
+      .map((stance, index) => {
+        const values = rounds.map((round) => meanValue(round, stance.id))
+        if (!values.some((value) => value !== null)) return null
+        let name = String(stance.short_label || stance.label || stance.id)
+        if (usedNames.has(name)) name = `${name}·${stance.id}`
+        usedNames.add(name)
+        return {
+          name,
+          fullName: String(stance.label || stance.id),
+          color: STANCE_COLORS[index % STANCE_COLORS.length],
+          values,
+        }
+      })
+      .filter(Boolean)
+    if (series.length) {
+      return { labels: rounds.map((round) => roundLabel(round.round)), series }
+    }
+  }
+
+  // 2) 旧存档兜底：option_dist 的方案支持率轨迹
+  const optionKeys = []
+  const seenOptions = new Set()
+  for (const round of rounds) {
+    if (!isObject(round.option_dist)) continue
+    for (const key of Object.keys(round.option_dist)) {
+      if (!seenOptions.has(key)) {
+        seenOptions.add(key)
+        optionKeys.push(key)
+      }
+    }
+  }
+  if (!optionKeys.length) return null
+  const usedNames = new Set()
+  const series = optionKeys
+    .map((key, index) => {
+      const values = rounds.map((round) => (isObject(round.option_dist) ? toNumber(round.option_dist[key]) : null))
+      if (!values.some((value) => value !== null)) return null
+      let name = String(key)
+      if (usedNames.has(name)) name = `${name}·${index + 1}`
+      usedNames.add(name)
+      return {
+        name,
+        fullName: String(key),
+        color: STANCE_COLORS[index % STANCE_COLORS.length],
+        values,
+      }
+    })
+    .filter(Boolean)
+  if (!series.length) return null
+  return { labels: rounds.map((round) => roundLabel(round.round)), series }
 })
 
 const emptyNote = computed(() => {
   if (!availableRounds.value.length) return '等待第 1 轮评估数据…'
-  if (!hasData.value) {
-    return '该历史存档为旧版数据，未记录细粒度立场选项占比（共识走势与异议溯源仍可正常查看）'
+  if (viewMode.value === 'role') {
+    if (!hasData.value) return '该历史存档为旧版数据，未记录细粒度立场选项占比；可切换到「轮次演变」查看方案支持率轨迹（若有）。'
+    return ''
   }
+  if (!evolutionData.value) return '本场没有记录可用的立场支持率或方案支持率轨迹（旧版存档缺少 mean_stance / stance_dist / option_dist）。'
   return ''
 })
 
-function prevRecord(record) {
-  const list = availableRounds.value
-  const idx = list.findIndex((r) => r.round === record.round)
-  return idx > 0 ? list[idx - 1] : null
-}
-
-function changeText(stanceId, roleKey, record) {
-  const prev = prevRecord(record)
-  if (!prev) return '首次记录'
-  const nowVal =
-    roleKey === '__team__'
-      ? Number((record.mean_stance || record.stance_dist || {})[stanceId] || 0)
-      : Number(record.agent_stances?.[roleKey]?.[stanceId] || 0)
-  const prevVal =
-    roleKey === '__team__'
-      ? Number((prev.mean_stance || prev.stance_dist || {})[stanceId] || 0)
-      : Number(prev.agent_stances?.[roleKey]?.[stanceId] || 0)
-  const delta = Math.round((nowVal - prevVal) * 100)
-  if (delta === 0) return '较上一轮持平'
-  return `较上一轮 ${delta > 0 ? '+' : ''}${delta}%`
-}
-
-function render() {
-  if (!host.value) return
+function ensureChart() {
+  if (!host.value) return null
   if (!chart) {
-    chart = echarts.init(host.value, null, { renderer: 'canvas' })
-    ro = new ResizeObserver(() => chart && chart.resize())
-    ro.observe(host.value)
+    chart = echarts.init(host.value)
+    resizeObserver = new ResizeObserver(() => chart?.resize())
+    resizeObserver.observe(host.value)
   }
-  const record = current.value
-  const list = stanceList.value
-  if (!record || !hasData.value || !list.length) {
-    chart.clear()
-    return
-  }
+  return chart
+}
 
-  const rows = []
-  for (const agent of agentRows.value) rows.push({ key: agent.id, label: agent.name })
-  rows.push({ key: '__team__', label: '团队均值' })
-
-  const yLabels = rows.map((r) => r.label)
-  const series = list.map((stance, index) => ({
-    name: stance.label || stance.id,
-    type: 'bar',
-    stack: 'total',
-    barWidth: 16,
-    itemStyle: { color: STANCE_PALETTE[index % STANCE_PALETTE.length] },
-    emphasis: { focus: 'series' },
-    data: rows.map((row) => {
-      const value =
-        row.key === '__team__'
-          ? Number((record.mean_stance || record.stance_dist || {})[stance.id] || 0)
-          : Number(record.agent_stances?.[row.key]?.[stance.id] || 0)
-      return {
-        value,
-        stanceId: stance.id,
-        roleKey: row.key,
-        label: {
-          show: value >= 0.12,
-          position: 'inside',
-          formatter: () => `${Math.round(value * 100)}%`,
-          fontSize: 10,
-          color: '#FFFFFF',
-          fontFamily: '"JetBrains Mono", ui-monospace, monospace',
-          fontWeight: 600,
-        },
-      }
-    }),
-  }))
-
-  chart.setOption(
-    {
-      animationDuration: 280,
-      textStyle: { fontFamily: '"Inter","PingFang SC","Microsoft YaHei",sans-serif', fontSize: 11.5 },
-      grid: { left: 58, right: 8, top: 8, bottom: 22 },
-      legend: {
-        bottom: 0,
-        left: 0,
-        itemWidth: 8,
-        itemHeight: 8,
-        itemGap: 10,
-        textStyle: { fontSize: 10, color: '#475569' },
-        icon: 'roundRect',
-      },
-      tooltip: {
-        trigger: 'item',
-        confine: true,
-        backgroundColor: '#FFFFFF',
-        borderColor: '#E2E8F0',
-        borderWidth: 1,
-        textStyle: { fontSize: 11.5, color: '#0F172A' },
-        formatter: (p) => {
-          const item = p.data || {}
-          const recordNow = current.value
-          return [
-            `${p.name}｜${p.marker}${yLabels[p.dataIndex] || ''}`,
-            `${Math.round(Number(item.value || 0) * 100)}%`,
-            changeText(item.stanceId, item.roleKey, recordNow),
-          ].join('<br/>')
-        },
-      },
-      xAxis: {
-        type: 'value',
-        min: 0,
-        max: 1,
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { show: false },
-        splitLine: { lineStyle: { color: '#F1F5F9' } },
-      },
-      yAxis: {
-        type: 'category',
-        inverse: true,
-        data: yLabels,
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { color: '#475569', fontSize: 11 },
-      },
-      series,
-    },
-    { notMerge: true },
-  )
+function setViewMode(mode) {
+  if (viewMode.value === mode) return
+  viewMode.value = mode
 }
 
 function pickRound(round) {
@@ -213,74 +273,393 @@ function pickRound(round) {
   pickedRound.value = round
 }
 
-function followLatestMode() {
+function latest() {
   followLatest.value = true
+  pickedRound.value = null
 }
 
-function exportPng() {
-  if (!chart) return
-  const url = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' })
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `立场分布-${new Date().toISOString().slice(0, 10)}.png`
-  a.click()
+function uniqueSeriesName(base, used) {
+  let name = String(base || '立场')
+  let suffix = 2
+  while (used.has(name)) {
+    name = `${base}·${suffix}`
+    suffix += 1
+  }
+  used.add(name)
+  return name
 }
 
-watch([current, stanceList, agentRows], () => nextTick(render), { deep: true })
-onMounted(() => nextTick(render))
+function renderRole(instance) {
+  const record = current.value
+  const defs = stanceList.value
+  const rows = agentRows.value
+  if (!record || !defs.length || !rows.length) {
+    instance.clear()
+    return
+  }
+  const agentStances = isObject(record.agent_stances) ? record.agent_stances : {}
+  const teamSource = isObject(record.mean_stance)
+    ? record.mean_stance
+    : (isObject(record.stance_dist) ? record.stance_dist : {})
+  let teamValues = defs.map((def) => toNumber(teamSource[def.id]))
+  if (teamValues.every((value) => value === null)) {
+    teamValues = defs.map((def) => {
+      const values = rows
+        .map((row) => (isObject(agentStances[row.key]) ? toNumber(agentStances[row.key][def.id]) : null))
+        .filter((value) => value !== null)
+      return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
+    })
+  } else {
+    teamValues = teamValues.map((value) => value ?? 0)
+  }
+
+  const barRows = [
+    { key: '__team__', label: '团队均值', color: '#2563EB', values: teamValues },
+    ...rows.map((row) => {
+      const dist = isObject(agentStances[row.key]) ? agentStances[row.key] : {}
+      return { ...row, values: defs.map((def) => toNumber(dist[def.id]) ?? 0) }
+    }),
+  ]
+  const categories = barRows.map((row) => row.label)
+
+  const usedNames = new Set()
+  const fullLabelBySeries = new Map()
+  const series = defs.map((def, index) => {
+    const name = uniqueSeriesName(def.short_label || def.label || def.id, usedNames)
+    fullLabelBySeries.set(name, def.label || def.id)
+    return {
+      name,
+      type: 'bar',
+      stack: 'stance',
+      barWidth: 18,
+      z: 3,
+      data: barRows.map((row) => row.values[index] ?? 0),
+      itemStyle: {
+        color: STANCE_COLORS[index % STANCE_COLORS.length],
+        borderRadius: index === 0 ? [4, 0, 0, 4] : (index === defs.length - 1 ? [0, 4, 4, 0] : 0),
+      },
+      label: {
+        show: true,
+        position: 'inside',
+        color: '#FFFFFF',
+        fontSize: 10,
+        fontWeight: 600,
+        formatter: (params) => {
+          const value = Number(params.value)
+          return Number.isFinite(value) && value >= 0.12 ? formatPercent(value) : ''
+        },
+      },
+      emphasis: { focus: 'series' },
+      animationDuration: 360,
+    }
+  })
+
+  const option = {
+    animationDuration: 400,
+    animationDurationUpdate: 200,
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      backgroundColor: 'rgba(255,255,255,0.97)',
+      borderColor: '#E2E8F0',
+      borderWidth: 1,
+      padding: [9, 11],
+      textStyle: { color: '#334155', fontSize: 11.5 },
+      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(37, 99, 235, 0.06)' } },
+      formatter: (params) => {
+        const items = Array.isArray(params) ? params : [params]
+        const index = items[0]?.dataIndex ?? 0
+        const row = barRows[index]
+        if (!row) return ''
+        const lines = items.map((item) => {
+          const full = fullLabelBySeries.get(item.seriesName) || item.seriesName
+          const value = Number(item.value)
+          return `${item.marker}${full} <b style="color:#0F172A">${Number.isFinite(value) ? formatPercent(value, 1) : '—'}</b>`
+        }).join('<br/>')
+        return `<div style="min-width:168px;font-size:11.5px;line-height:1.75">
+          <div style="font-weight:700;color:#0F172A;margin-bottom:4px">${row.label}${index === 0 ? '（团队均值）' : ''}</div>
+          ${lines}
+        </div>`
+      },
+    },
+    legend: {
+      bottom: 0,
+      left: 0,
+      right: 0,
+      type: 'scroll',
+      icon: 'roundRect',
+      itemWidth: 9,
+      itemHeight: 9,
+      itemGap: 10,
+      textStyle: { color: '#475569', fontSize: 10.5 },
+      pageIconColor: '#2563EB',
+      pageIconInactiveColor: '#CBD5E1',
+      pageTextStyle: { color: '#94A3B8', fontSize: 9.5 },
+    },
+    grid: { left: 4, right: 16, top: 8, bottom: 38, containLabel: true },
+    xAxis: {
+      type: 'value',
+      min: 0,
+      max: 1,
+      show: false,
+      splitLine: { lineStyle: { color: '#F1F5F9' } },
+    },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: categories,
+      axisTick: { show: false },
+      axisLine: { show: false },
+      axisLabel: { color: '#475569', fontSize: 11, interval: 0, margin: 10 },
+    },
+    series,
+  }
+  instance.setOption(option, { notMerge: true })
+}
+
+function renderEvolution(instance, data) {
+  if (!data) {
+    instance.clear()
+    return
+  }
+  const single = data.labels.length <= 1
+  const series = data.series.map((item) => ({
+    name: item.name,
+    type: 'line',
+    smooth: single ? false : 0.3,
+    symbol: 'circle',
+    symbolSize: single ? 10 : 6,
+    showSymbol: true,
+    connectNulls: false,
+    z: 3,
+    data: item.values,
+    lineStyle: { width: 2.2, color: item.color },
+    itemStyle: { color: item.color, borderColor: '#FFFFFF', borderWidth: 1.5 },
+    areaStyle: {
+      color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        { offset: 0, color: `${item.color}22` },
+        { offset: 1, color: `${item.color}03` },
+      ]),
+    },
+    emphasis: { focus: 'series' },
+  }))
+  const fullNameBySeries = new Map(data.series.map((item) => [item.name, item.fullName || item.name]))
+
+  const option = {
+    animationDuration: 440,
+    animationDurationUpdate: 220,
+    tooltip: {
+      trigger: 'axis',
+      confine: true,
+      backgroundColor: 'rgba(255,255,255,0.97)',
+      borderColor: '#E2E8F0',
+      borderWidth: 1,
+      padding: [9, 11],
+      textStyle: { color: '#334155', fontSize: 11.5 },
+      axisPointer: { type: 'line', lineStyle: { color: '#CBD5E1', type: 'dashed', width: 1 } },
+      formatter: (params) => {
+        const items = Array.isArray(params) ? params : [params]
+        const index = items[0]?.dataIndex ?? 0
+        const head = data.labels[index] || ''
+        const lines = items.map((item) => {
+          const full = fullNameBySeries.get(item.seriesName) || item.seriesName
+          const value = toNumber(item.value)
+          return `${item.marker}${full} <b style="color:#0F172A">${formatPercent(value, 1)}</b>`
+        }).join('<br/>')
+        return `<div style="min-width:172px;font-size:11.5px;line-height:1.75">
+          <div style="font-weight:700;color:#0F172A;margin-bottom:4px">${head}</div>
+          ${lines}
+        </div>`
+      },
+    },
+    legend: {
+      bottom: 0,
+      left: 0,
+      right: 0,
+      type: 'scroll',
+      icon: 'roundRect',
+      itemWidth: 9,
+      itemHeight: 9,
+      itemGap: 10,
+      textStyle: { color: '#475569', fontSize: 10.5 },
+      pageIconColor: '#2563EB',
+      pageIconInactiveColor: '#CBD5E1',
+      pageTextStyle: { color: '#94A3B8', fontSize: 9.5 },
+    },
+    grid: { left: 42, right: 18, top: 14, bottom: 48, containLabel: false },
+    xAxis: {
+      type: 'category',
+      boundaryGap: single,
+      data: data.labels,
+      axisLine: { lineStyle: { color: '#E2E8F0' } },
+      axisTick: { show: false },
+      axisLabel: { color: '#64748B', fontSize: 10, interval: 'auto', hideOverlap: true },
+    },
+    yAxis: {
+      type: 'value',
+      min: 0,
+      max: 1,
+      interval: 0.2,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      splitLine: { lineStyle: { color: '#F1F5F9' } },
+      axisLabel: { color: '#94A3B8', fontSize: 9.5, formatter: (v) => `${Math.round(v * 100)}%` },
+    },
+    series,
+  }
+  instance.setOption(option, { notMerge: true })
+}
+
+function render() {
+  const instance = ensureChart()
+  if (!instance) return
+  if (!availableRounds.value.length) {
+    instance.clear()
+    return
+  }
+  if (viewMode.value === 'role') {
+    if (!hasData.value) {
+      instance.clear()
+      return
+    }
+    renderRole(instance)
+  } else {
+    renderEvolution(instance, evolutionData.value)
+  }
+}
+
+function exportPng(filename = (viewMode.value === 'evolution' ? '立场演变.png' : '立场分布.png')) {
+  const instance = ensureChart()
+  if (!instance) return
+  const url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' })
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
+onMounted(() => {
+  ensureChart()
+  render()
+})
+
 onBeforeUnmount(() => {
-  ro?.disconnect()
+  resizeObserver?.disconnect()
+  resizeObserver = null
   chart?.dispose()
   chart = null
 })
+
+watch([current, viewMode, stanceList, agentRows, evolutionData, emptyNote], () => {
+  nextTick(render)
+}, { deep: true })
 
 defineExpose({ exportPng })
 </script>
 
 <style scoped>
-.stance-wrap { position: relative; }
+.stance-shell {
+  width: 100%;
+}
 
-.stance-switch {
+.stance-toolbar {
   display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 8px;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.stance-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--df-border, #E2E8F0);
+  border-radius: 8px;
+  background: var(--df-bg, #F8FAFC);
+}
+
+.stance-mode {
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--df-text-secondary, #475569);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.stance-mode:hover {
+  color: var(--df-primary, #2563EB);
+}
+
+.stance-mode.active {
+  background: var(--df-surface, #FFFFFF);
+  color: var(--df-primary, #2563EB);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.stance-rounds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .stance-round {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--df-border);
-  background: var(--df-surface);
-  color: var(--df-text-secondary);
-  font-family: var(--df-mono);
+  border: 1px solid var(--df-border, #E2E8F0);
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--df-surface, #FFFFFF);
+  color: var(--df-text-secondary, #475569);
+  font-family: inherit;
   font-size: 10.5px;
+  line-height: 1.5;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
+
+.stance-round:hover {
+  border-color: var(--df-border-strong, #CBD5E1);
+  color: var(--df-text, #0F172A);
+}
+
 .stance-round.active {
   border-color: #BFDBFE;
-  background: var(--df-primary-soft);
-  color: #1D4ED8;
+  background: var(--df-primary-soft, #EFF6FF);
+  color: var(--df-primary, #2563EB);
   font-weight: 600;
 }
-.stance-follow {
-  margin-left: auto;
-  font-family: var(--df-font);
-  font-size: 10.5px;
+
+.stance-stage {
+  position: relative;
+  width: 100%;
 }
 
-.stance-chart { width: 100%; }
+.stance-chart {
+  width: 100%;
+}
 
 .stance-empty {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--df-surface-subtle);
-  border: 1px dashed var(--df-border);
-  color: var(--df-text-muted);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 24px;
+  color: var(--df-muted, #94A3B8);
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.65;
+  text-align: center;
+  pointer-events: none;
 }
 </style>
