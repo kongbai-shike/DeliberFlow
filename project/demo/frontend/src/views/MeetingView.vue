@@ -28,7 +28,7 @@
           <div class="kpi-label">共识 / 阈值</div>
           <div class="kpi-value df-num">{{ consensusText }}</div>
         </div>
-        <div class="kpi">
+        <div class="kpi" :title="tokensTitle">
           <div class="kpi-label">Tokens</div>
           <div class="kpi-value df-num">{{ tokensText }}</div>
         </div>
@@ -39,6 +39,41 @@
         <button v-if="running" class="df-btn df-btn-sm" type="button" @click="stopStream">停止</button>
       </div>
     </header>
+
+    <!-- 校准条件微条：把会前微调带入的讨论边界 / 核心焦点在会议中持续可见 -->
+    <div v-if="hasCalibration" class="calibration-strip">
+      <button
+        type="button"
+        class="calibration-toggle"
+        :aria-expanded="calibrationOpen"
+        @click="calibrationOpen = !calibrationOpen"
+      >
+        <span class="cal-mini-label">本次校准</span>
+        <span class="cal-count">核心焦点 {{ focusArguments.length }} · 边界 {{ calibrationBoundaries.length }}</span>
+        <span class="cal-preview">{{ calibrationPreview }}</span>
+        <span class="cal-action">{{ calibrationOpen ? '收起' : '查看' }} {{ calibrationOpen ? '⌃' : '⌄' }}</span>
+      </button>
+      <div v-show="calibrationOpen" class="calibration-body">
+        <div v-if="focusArguments.length" class="cal-block">
+          <span class="cal-block-label">核心焦点</span>
+          <div class="cal-chips">
+            <span v-for="(arg, idx) in focusArguments" :key="`cal-arg-${idx}`" class="cal-chip">
+              <span v-if="arg.side" class="cal-side">{{ arg.side }}</span>
+              <span v-if="arg.point" class="cal-text">{{ arg.point }}</span>
+            </span>
+          </div>
+        </div>
+        <div v-if="calibrationBoundaries.length" class="cal-block">
+          <span class="cal-block-label">讨论边界</span>
+          <div class="cal-chips">
+            <span v-for="(item, idx) in calibrationBoundaries" :key="`cal-boundary-${idx}`" class="cal-chip">
+              <span class="cal-index">{{ idx + 1 }}</span>
+              <span class="cal-text">{{ item }}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <div v-if="loadingHistory" class="loading-hint">正在读取存档…</div>
 
@@ -79,6 +114,79 @@
             </span>
           </div>
         </div>
+
+        <!-- 本次对话 Token 详细计量：实时累计与历史回看都可见 -->
+        <section class="token-card df-card">
+          <div class="df-card-head">
+            <span class="df-card-title">本次对话 Token 详细计量</span>
+            <span class="df-tag" :class="running ? 'df-tag-primary' : ''">{{ running ? '进行中实时累计' : '本场统计' }}</span>
+          </div>
+
+          <div class="token-total-row">
+            <div class="token-total-main">
+              <span class="token-total-label">此对话共使用</span>
+              <strong class="token-total-value df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.total) : '—' }}</strong>
+              <span class="token-total-unit">tokens</span>
+            </div>
+            <div class="token-total-sub">
+              <span>总输入 <b class="df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.input) : '—' }}</b></span>
+              <span>总输出 <b class="df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.output) : '—' }}</b></span>
+            </div>
+          </div>
+
+          <p v-if="!tokenSummary.hasData" class="token-empty df-muted">
+            旧存档未记录 Token 用量，或本场尚未产生模型调用。
+          </p>
+          <template v-else>
+            <div class="token-section-title">分角色发言消耗</div>
+            <div class="token-table-wrap">
+              <table class="data-table token-table">
+                <thead>
+                  <tr>
+                    <th>角色</th>
+                    <th class="num-cell">发言</th>
+                    <th class="num-cell">输入</th>
+                    <th class="num-cell">输出</th>
+                    <th class="num-cell">合计</th>
+                    <th class="num-cell">占比</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in tokenSummary.roles" :key="row.agent">
+                    <td>
+                      <span class="token-role-dot" :style="{ background: row.color }"></span>{{ row.name }}
+                    </td>
+                    <td class="num-cell df-num">{{ row.speeches }}</td>
+                    <td class="num-cell df-num">{{ formatInt(row.input) }}</td>
+                    <td class="num-cell df-num">{{ formatInt(row.output) }}</td>
+                    <td class="num-cell df-num">{{ formatInt(row.total) }}</td>
+                    <td class="num-cell df-num">{{ row.percent }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="token-section-title">分环节消耗</div>
+            <div class="token-breakdown">
+              <div class="token-break-row">
+                <span>角色发言（{{ tokenSummary.roleSpeeches }} 条）</span>
+                <b class="df-num">{{ formatInt(tokenSummary.roleTotal) }} tokens</b>
+              </div>
+              <div class="token-break-row">
+                <span>观察员 / 裁判评估（{{ tokenSummary.assessRounds }} 轮）</span>
+                <b class="df-num">{{ formatInt(tokenSummary.assessTotal) }} tokens</b>
+              </div>
+              <div class="token-break-row">
+                <span>系统其余环节（汇总、报告等）</span>
+                <b class="df-num">{{ formatInt(tokenSummary.systemTotal) }} tokens</b>
+              </div>
+            </div>
+            <p class="token-note df-muted">
+              分项合计与总计精确对齐；占比 = 角色合计 ÷ 本场总计。
+              <template v-if="running">会议仍在进行，数据会随每轮完成即时累计。</template>
+            </p>
+          </template>
+        </section>
 
         <!-- 原始输出的收拢区：主视图只留会议过程 -->
         <section class="outputs df-card">
@@ -222,6 +330,7 @@ import ConsensusChart from '../components/ConsensusChart.vue'
 import StanceBarChart from '../components/StanceBarChart.vue'
 import SpeechCard from '../components/SpeechCard.vue'
 import DecisionCard from '../components/DecisionCard.vue'
+import { getRoleColor } from '../utils/roleColor'
 
 const route = useRoute()
 const router = useRouter()
@@ -230,6 +339,7 @@ const finalState = ref(null)
 const running = ref(false)
 const loadingHistory = ref(false)
 const result = ref(null)
+const livePayload = ref(null)
 const liveMode = ref(null)
 const liveRounds = ref([])
 const liveTurns = ref({})
@@ -249,6 +359,38 @@ const nowTs = ref(Date.now())
 
 // ---------- 数据派生 ----------
 const config = computed(() => result.value?.config || {})
+// 存档/终局的 config 是权威来源；实时流阶段 meeting_start 不携带校准字段，用发起时的 payload 兜底。
+const calibrationSource = computed(() => {
+  if (result.value?.config) return result.value.config
+  if (liveMode.value) return livePayload.value || liveMode.value
+  return livePayload.value || {}
+})
+const focusArguments = computed(() => {
+  const raw = calibrationSource.value.key_arguments
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((item) => ({
+      side: String(item?.side ?? '').trim(),
+      point: String(item?.point ?? item?.argument ?? item?.text ?? '').trim(),
+    }))
+    .filter((item) => item.side || item.point)
+})
+const calibrationBoundaries = computed(() => {
+  const raw = calibrationSource.value.boundaries
+  if (!Array.isArray(raw)) return []
+  return raw.map((item) => String(item ?? '').trim()).filter(Boolean)
+})
+const hasCalibration = computed(() => focusArguments.value.length > 0 || calibrationBoundaries.value.length > 0)
+const calibrationOpen = ref(false)
+const calibrationPreview = computed(() => {
+  const arg = focusArguments.value[0]
+  if (arg) {
+    const text = arg.side ? `${arg.side} · ${arg.point || ''}` : arg.point
+    return `核心焦点：${String(text).replace(/ · $/, '').trim()}`
+  }
+  const first = calibrationBoundaries.value[0]
+  return first ? `讨论边界：${first}` : ''
+})
 const facts = computed(() => result.value?.facts || {})
 const agents = computed(() => result.value?.agents || [])
 const stanceOptions = computed(() => {
@@ -322,17 +464,102 @@ const consensusText = computed(() => {
   return `${fmt(value)} / ${fmt(threshold.value)}`
 })
 
-const tokensText = computed(() => {
-  const usage = result.value?.usage || {}
-  if (usage.total_tokens) return fmtK(usage.total_tokens)
-  let total = 0
-  for (const turns of Object.values(liveTurns.value)) {
-    for (const turn of turns) {
-      const u = turn.usage || {}
-      total += Number(u.total_tokens || 0)
+// 旧存档的 usage 可能缺失、为空对象，或只带 input/output；统一在这里兜底。
+function normalizeUsage(usage) {
+  if (!usage || typeof usage !== 'object') return null
+  const input = Math.max(0, Number(usage.input_tokens) || 0)
+  const output = Math.max(0, Number(usage.output_tokens) || 0)
+  const reportedTotal = Math.max(0, Number(usage.total_tokens) || 0)
+  const total = reportedTotal > 0 ? reportedTotal : input + output
+  if (!total && !input && !output) return null
+  return { input, output, total }
+}
+
+function formatInt(value) {
+  return Math.round(Number(value) || 0).toLocaleString('en-US')
+}
+
+const tokenSummary = computed(() => {
+  const roleMap = new Map()
+  let roleSpeeches = 0
+  let roleTotal = 0
+  let roleInput = 0
+  let roleOutput = 0
+  for (const block of blocks.value) {
+    for (const turn of block.turns || []) {
+      roleSpeeches += 1
+      const agent = turn.agent || 'unknown'
+      const row = roleMap.get(agent) || {
+        agent,
+        name: specOf(agent).name || turn.name || agent,
+        speeches: 0,
+        input: 0,
+        output: 0,
+        total: 0,
+      }
+      row.speeches += 1
+      const u = normalizeUsage(turn.usage)
+      if (u) {
+        row.input += u.input
+        row.output += u.output
+        row.total += u.total
+        roleInput += u.input
+        roleOutput += u.output
+        roleTotal += u.total
+      }
+      roleMap.set(agent, row)
     }
   }
-  return total ? fmtK(total) : '—'
+
+  let assessTotal = 0
+  let assessInput = 0
+  let assessOutput = 0
+  let assessRounds = 0
+  for (const record of allRounds.value) {
+    const u = normalizeUsage(record?.usage)
+    if (!u) continue
+    assessRounds += 1
+    assessTotal += u.total
+    assessInput += u.input
+    assessOutput += u.output
+  }
+
+  const reported = normalizeUsage(result.value?.usage)
+  const known = roleTotal + assessTotal
+  // 终局有权威 usage 时以它为总计；若分项反而更大（理论上不应发生），以分项和为总计。
+  const total = reported ? Math.max(reported.total, known) : known
+  const systemTotal = Math.max(0, total - known)
+  const input = reported?.input || roleInput + assessInput
+  const output = reported?.output || roleOutput + assessOutput
+  const hasData = total > 0
+
+  const roles = [...roleMap.values()]
+    .map((row) => ({
+      ...row,
+      color: getRoleColor(row.agent),
+      percent: hasData ? `${((row.total / total) * 100).toFixed(1)}%` : '0.0%',
+    }))
+    .sort((a, b) => (b.total - a.total) || a.name.localeCompare(b.name, 'zh'))
+
+  return {
+    hasData,
+    total,
+    input,
+    output,
+    systemTotal,
+    roles,
+    roleSpeeches,
+    roleTotal,
+    assessTotal,
+    assessRounds,
+  }
+})
+
+const tokensText = computed(() => (tokenSummary.value.hasData ? fmtK(tokenSummary.value.total) : '—'))
+const tokensTitle = computed(() => {
+  const s = tokenSummary.value
+  if (!s.hasData) return '暂无 Token 用量数据'
+  return `输入 ${formatInt(s.input)} · 输出 ${formatInt(s.output)} · 总计 ${formatInt(s.total)} tokens`
 })
 
 const elapsedText = computed(() => {
@@ -500,6 +727,8 @@ function startStream(payload) {
   startedAt.value = Date.now()
   nowTs.value = Date.now()
   result.value = null
+  livePayload.value = payload && typeof payload === 'object' ? payload : null
+  calibrationOpen.value = false
   liveRounds.value = []
   liveTurns.value = {}
   liveScoring.value = null
@@ -519,6 +748,8 @@ function startStream(payload) {
 
 async function loadRun(runId) {
   loadingHistory.value = true
+  livePayload.value = null
+  calibrationOpen.value = false
   try {
     const data = await fetchRun(runId)
     const rounds = data.metrics || []
@@ -605,6 +836,100 @@ onUnmounted(() => {
 .kpi-label { font-size: 10.5px; color: var(--df-text-muted); margin-bottom: 2px; }
 .kpi-value { font-size: 14px; font-weight: 600; color: var(--df-text); white-space: nowrap; }
 
+/* ---------- 校准条件微条 ---------- */
+.calibration-strip {
+  margin: -2px 0 12px;
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+  background: var(--df-surface);
+  overflow: hidden;
+}
+.calibration-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border: 0;
+  background: var(--df-surface-subtle);
+  color: var(--df-text-secondary);
+  font-family: var(--df-font);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.calibration-toggle:hover { background: #F1F5F9; }
+.cal-mini-label {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--df-primary);
+}
+.cal-count {
+  flex: none;
+  font-family: var(--df-mono);
+  font-size: 10.5px;
+  color: var(--df-text-muted);
+}
+.cal-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--df-text-secondary);
+}
+.cal-action { flex: none; font-size: 11px; color: var(--df-primary); }
+.calibration-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 12px 10px;
+  border-top: 1px solid var(--df-border);
+  background: var(--df-surface);
+}
+.cal-block { display: flex; align-items: flex-start; gap: 8px; }
+.cal-block-label {
+  flex: none;
+  width: 54px;
+  padding-top: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--df-text-muted);
+}
+.cal-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.cal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  background: var(--df-surface-subtle);
+  color: var(--df-text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.cal-side { flex: none; color: #1D4ED8; font-weight: 600; }
+.cal-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-family: var(--df-mono);
+  font-size: 9.5px;
+}
+.cal-text { overflow-wrap: anywhere; }
+
 /* ---------- 两栏 ---------- */
 .meeting-grid {
   display: grid;
@@ -659,6 +984,90 @@ onUnmounted(() => {
   padding-bottom: 4px;
 }
 .panel-body { padding: 10px 12px 12px; }
+
+/* ---------- 本次对话 Token 计量 ---------- */
+.token-card {
+  margin-top: 4px;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+}
+.token-total-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 2px 14px 12px;
+}
+.token-total-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.token-total-label { font-size: 12px; color: var(--df-text-secondary); }
+.token-total-value {
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--df-text);
+}
+.token-total-unit { font-size: 11.5px; color: var(--df-text-muted); }
+.token-total-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 11.5px;
+  color: var(--df-text-secondary);
+}
+.token-total-sub b { color: var(--df-text); font-weight: 600; }
+.token-empty {
+  margin: 0;
+  padding: 2px 14px 8px;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.token-section-title {
+  padding: 2px 14px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--df-text-secondary);
+}
+.token-table-wrap {
+  padding: 0 14px 8px;
+  overflow-x: auto;
+}
+.token-table { min-width: 440px; }
+.token-table th, .token-table td { padding: 6px 8px; }
+.token-table .num-cell { text-align: right; white-space: nowrap; }
+.token-role-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+.token-breakdown { padding: 0 14px; }
+.token-break-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--df-border);
+  font-size: 12px;
+  color: var(--df-text-secondary);
+}
+.token-break-row:last-child { border-bottom: 0; }
+.token-break-row b { color: var(--df-text); font-weight: 600; white-space: nowrap; }
+.token-note {
+  margin: 8px 14px 0;
+  font-size: 11px;
+  line-height: 1.65;
+}
 
 /* ---------- 结构化输出 ---------- */
 .outputs { margin-top: 6px; }
@@ -758,6 +1167,24 @@ onUnmounted(() => {
   .meeting-grid { grid-template-columns: minmax(0, 1fr); }
   .timeline-col { max-height: none; overflow: visible; }
   .side-sticky { position: static; max-height: none; overflow: visible; }
+}
+
+@media (max-width: 640px) {
+  .meeting-page { padding: 12px 12px 28px; }
+  .calibration-toggle { flex-wrap: wrap; gap: 5px 10px; }
+  .cal-preview { flex-basis: 100%; order: 5; white-space: normal; }
+  .cal-block { flex-direction: column; gap: 4px; }
+  .cal-block-label { width: auto; padding-top: 0; }
+  .token-total-row { align-items: flex-start; padding-bottom: 8px; }
+  .token-total-value { font-size: 21px; }
+  .token-total-sub { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .token-break-row { font-size: 11.5px; }
+  .token-section-title { padding: 2px 10px 6px; }
+  .token-table-wrap { padding: 0 8px 8px; }
+  .token-table { min-width: 0; font-size: 11px; }
+  .token-table th, .token-table td { padding: 5px 4px; }
+  .token-table th { font-size: 10.5px; white-space: nowrap; }
+  .token-role-dot { margin-right: 4px; }
 }
 </style>
 

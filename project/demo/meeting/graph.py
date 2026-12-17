@@ -239,6 +239,8 @@ def turn_node(state: MeetingState) -> dict[str, Any]:
             round_note=strategy.round_note(round_index, spec),
             self_limit=strategy.self_history_limit(),
             stage_block=stage_text,
+            key_arguments=config.key_arguments,
+            boundaries=config.boundaries,
         )
         started = time.time()
         data, usage = client.chat_json(
@@ -249,6 +251,8 @@ def turn_node(state: MeetingState) -> dict[str, Any]:
                 stance_options=stance_options,
                 round_index=round_index,
                 mode=strategy.id,
+                key_arguments=config.key_arguments,
+                boundaries=config.boundaries,
             ),
             user_prompt,
             temperature=config.temperature,
@@ -530,6 +534,8 @@ def assess_node(state: MeetingState) -> dict[str, Any]:
         speeches=[{"name": t["name"], "speech": t["speech"]} for t in turns],
         prior_unresolved=prior_unresolved,
         stage_block=stage_block(plan, round_index) if plan else "",
+        key_arguments=config.key_arguments,
+        boundaries=config.boundaries,
     )
     samples = max(1, int(config.judge_samples or 1))
     judge_values: list[float] = []

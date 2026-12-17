@@ -40,6 +40,21 @@ export function expandTopicApi(seed, context = '', existingAgents = []) {
   })
 }
 
+// 结构化论题补全：返回论题/背景/角色/核心论点/边界/方案/立场档位。
+// 字段与 meeting/topic.py 的 normalize_structured_expansion 一致，
+// 模型不可用时后端仍返回 degraded=true 的兜底结构，调用方据此温和提示。
+export function expandStructuredTopicApi(rawTopic, extraRequirements = '', existingAgents = []) {
+  return request('/topic/expand', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      raw_topic: rawTopic,
+      extra_requirements: extraRequirements,
+      existing_agents: existingAgents,
+    }),
+  })
+}
+
 export function streamMeeting(payload, handlers) {
   const controller = new AbortController()
   fetch('/api/meetings/stream', {

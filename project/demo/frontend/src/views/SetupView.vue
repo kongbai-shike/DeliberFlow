@@ -4,294 +4,511 @@
       <div class="page-eyebrow">新建会议</div>
       <h1 class="page-title">让一场会，说清一件事</h1>
       <p class="page-lede">
-        写清论题、可选方案和参与角色，再选一个收敛模式：系统会跑完整场讨论，输出共识走势、立场分布和可溯源的决策裁定。
+        写清论题与可选方案，设好参会角色；系统会跑完整场讨论，输出共识走势、立场分布和可溯源的决策裁定。
       </p>
     </header>
 
     <div class="grid">
-      <!-- 左：议题与方案 -->
       <section class="col-main">
-        <div class="panel">
-          <div class="panel-head">
-            <span class="panel-title">议题与方案</span>
-            <span class="panel-note">S1 问题结构化</span>
-          </div>
-
-          <div class="field">
-            <label class="field-label">场景模板</label>
+        <div class="panel main-panel">
+          <!-- L0：额外快捷填充 -->
+          <div class="quick-bar">
+            <span class="quick-label">快速示例</span>
+            <span class="quick-sub">场景</span>
             <el-select
               v-model="scenarioId"
-              style="width: 100%"
+              size="small"
+              class="quick-select"
               clearable
-              placeholder="直接套用一个典型讨论场景"
+              placeholder="套用典型场景"
               @change="applyScenario"
             >
               <el-option v-for="s in scenarios" :key="s.id" :label="s.name" :value="s.id" />
             </el-select>
-            <p class="field-hint" v-if="currentScenario">
-              {{ currentScenario.summary }}
-              <span class="hint-em">推荐：{{ modeLabel(currentScenario.mode) }}{{ agendaLabel(currentScenario.agenda) }}{{ criteriaLabel(currentScenario.criteria) }}</span>
-            </p>
-            <p class="field-hint" v-else>
-              套用模板会同时设定议题、方案、收敛模式、议程与角色，之后仍可逐项修改。
-            </p>
-          </div>
-
-          <div class="field">
-            <label class="field-label">预设议题</label>
+            <span class="quick-sub">议题</span>
             <el-select
               v-model="presetIdx"
-              style="width: 100%"
+              size="small"
+              class="quick-select"
+              clearable
               :loading="loading"
-              :placeholder="loading ? '正在加载…' : '选择一个预设议题'"
+              :placeholder="loading ? '加载中…' : '选择预设议题'"
               :disabled="loading || !!loadError"
               @change="applyPreset"
             >
               <el-option v-for="(p, i) in presets" :key="i" :label="p.name" :value="i" />
             </el-select>
-            <div v-if="loadError" class="load-error">
-              配置加载失败：{{ loadError }}
-              <el-button size="small" link @click="loadMeta">重新加载</el-button>
+            <span class="quick-tip">可选，一键填入示例，不影响手动编辑</span>
+          </div>
+          <p v-if="currentScenario" class="quick-note" :title="currentScenario.summary">
+            已套用场景「{{ currentScenario.name }}」：{{ currentScenario.summary }}
+          </p>
+          <div v-if="loadError" class="load-error">
+            配置加载失败：{{ loadError }}
+            <el-button size="small" link @click="loadMeta">重新加载</el-button>
+          </div>
+
+          <!-- L1：核心论题与 AI 补全 -->
+          <section class="hero">
+            <div class="hero-head">
+              <label class="hero-label" for="topic-input">核心论题</label>
+              <span class="hero-req">必填</span>
+              <span class="hero-note">AI 会补全背景、方案、角色、论点与边界，全部可继续改</span>
             </div>
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              议题
-              <button type="button" class="expand-btn" :disabled="expanding" @click="expandTopic">
-                {{ expanding ? '延申中…' : '✦ 帮我延申' }}
-              </button>
-            </label>
-            <el-input v-model="form.topic" type="textarea" :rows="2" placeholder="先写一句话想法，例如「要不要跟进降价」，再点右上角延申" />
-            <p class="field-hint">
-              延申会把你的一句话补成完整的论题、背景、可选方案和一组会真正吵起来的角色。
-              延申结果会覆盖下面的字段，但你可以接着改；延申失败时会退回你写的内容。
-            </p>
-            <p class="field-hint expand-note" v-if="expandNote">
-              {{ expandNote }}
-            </p>
-          </div>
-
-          <div class="field">
-            <label class="field-label">背景</label>
-            <el-input v-model="form.context" type="textarea" :rows="3" placeholder="已知约束、数据、先前结论（可空）" />
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              可选方案
-              <span class="field-count">{{ parsedOptions.length }} 项</span>
-            </label>
-            <el-input v-model="optionsText" type="textarea" :rows="5" placeholder="每行一个方案，至少两个" />
-            <p class="field-hint">方案是讨论的取值域：模型只能在这些方案里选，不会自己发明第五个。</p>
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              细化立场选项
-              <span class="field-count">{{ stanceLabelList.length }} 项</span>
-            </label>
             <el-input
-              v-model="stanceLabelsText"
+              id="topic-input"
+              v-model="form.topic"
               type="textarea"
-              :rows="4"
-              placeholder="每行一个立场（3–5 个），例如：全面跟进 / 小幅跟进 / 不跟进 / 转非价格竞争"
+              :rows="3"
+              class="hero-input"
+              placeholder="先写一句话想法，例如「要不要跟进降价」，再点 AI 智能补全"
             />
-            <p class="field-hint">
-              发言时每个角色先给出自己在这组立场上的分布，再从中选一个方案。留空则用通用四档
-              （强烈支持 / 有条件支持 / 观望 / 反对）。
-            </p>
-          </div>
-
-          <div class="field">
-            <label class="field-label">评价准则</label>
-            <el-select v-model="form.criteria" style="width: 100%" clearable placeholder="不做多准则评估">
-              <el-option
-                v-for="c in criteriaSets"
-                :key="c.id"
-                :label="c.name"
-                :value="c.id"
-              />
-            </el-select>
-            <p class="field-hint" v-if="currentCriteria">
-              {{ currentCriteria.description }}
-              <span class="hint-em">{{ criteriaWeights }}</span>
-            </p>
-            <p class="field-hint" v-else>
-              开启后，会议结束每个角色会按同一套准则给所有方案打分（S4），报告里会并列「讨论结论」和「准则排序」。
-            </p>
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              参与角色
-              <span class="field-count">{{ form.agent_ids.length }} / {{ maxAgents }}</span>
-            </label>
-            <el-select v-model="form.agent_ids" multiple style="width: 100%">
-              <el-option
-                v-for="agent in allAgents"
-                :key="agent.id"
-                :label="`${agent.name} · ${agent.role}`"
-                :value="agent.id"
-              />
-            </el-select>
-            <p class="field-hint">自定义角色会和内置角色一起出现在这里。</p>
-            <div v-if="selectedAgents.length" class="role-strip">
-              <div
-                v-for="(agent, idx) in selectedAgents"
-                :key="agent.id"
-                class="role-card"
-                :style="{ '--c': getRoleColor(agent.id || agent.name) }"
-              >
-                <div class="role-card-head">
-                  <span class="role-card-dot"></span>
-                  <span class="role-card-name">{{ agent.name }}</span>
-                </div>
-                <div class="role-card-kpi">{{ agent.kpi_mandate || agent.mandate || agent.role || '自定义职责' }}</div>
+            <div class="hero-actions">
+              <div class="hero-extra">
+                <label class="extra-label">
+                  额外偏好 / 约束
+                  <span class="optional-tag">可选</span>
+                </label>
+                <el-input
+                  v-model="extraRequirements"
+                  size="small"
+                  clearable
+                  :disabled="expanding"
+                  placeholder="例如：更关注现金流安全，必须包含风控或合规视角"
+                />
               </div>
-            </div>
-          </div>
-
-          <!-- 自定义角色：用户可以自己加人，也可以让模型延申时生成 -->
-          <div class="field">
-            <label class="field-label">
-              自定义角色
               <button
                 type="button"
-                class="expand-btn"
-                :disabled="customAgents.length >= maxAgents - form.agent_ids.length + customAgents.length"
-                @click="addCustomAgent"
+                class="expand-primary"
+                :disabled="expanding || loading"
+                @click="expandStructuredTopic"
               >
-                ＋ 加一个人
+                <span v-if="expanding" class="btn-spinner" aria-hidden="true"></span>
+                {{ expanding ? '智能补全中…' : '✦ AI 智能补全' }}
               </button>
-            </label>
+            </div>
+            <div
+              v-if="expandNote"
+              class="result-bar"
+              :class="`tone-${expandTone}`"
+              role="status"
+              aria-live="polite"
+            >
+              <div class="result-main">
+                <span class="result-status">{{ expandStatusLabel }}</span>
+                <span v-if="expandStats" class="result-stats">
+                  <span>角色 <b>{{ expandStats.participants }}</b></span>
+                  <span>方案 <b>{{ expandStats.options }}</b></span>
+                  <span>核心论点 <b>{{ expandStats.key_arguments }}</b></span>
+                  <span>边界 <b>{{ expandStats.boundaries }}</b></span>
+                </span>
+              </div>
+              <p class="result-note">{{ expandNote }}</p>
+            </div>
+          </section>
 
-            <p class="field-hint" v-if="!customAgents.length">
-              内置角色覆盖不到你的行业时，在这里加：例如「县域经销商」「三甲医院信息科主任」。
-              至少写名称和职责，其余可留空。
-            </p>
+          <!-- L2：参与智能体 -->
+          <section class="setup-section">
+            <div class="section-head">
+              <div class="section-heading">
+                <span class="section-title">参与智能体</span>
+                <span class="section-sub">内置角色 + 自定义 / AI 角色</span>
+              </div>
+              <span class="field-count">{{ form.agent_ids.length }} / {{ maxAgents }}</span>
+            </div>
+            <el-select
+              v-model="builtinAgentIds"
+              multiple
+              filterable
+              collapse-tags
+              collapse-tags-tooltip
+              :max-collapse-tags="3"
+              placeholder="从内置角色库选择（可多选）"
+              style="width: 100%"
+            >
+              <el-option
+                v-for="a in builtinAgents"
+                :key="a.id"
+                :label="a.stance ? a.label + ' · ' + a.stance : a.label"
+                :value="a.id"
+              />
+            </el-select>
+            <p class="field-hint">名称留空的卡片不会提交；改名会同步更新参会引用。</p>
+            <div v-if="customAgents.length" class="participant-list">
+              <div
+                v-for="(agent, idx) in customAgents"
+                :key="agent._key"
+                class="participant-card"
+                :style="{ '--c': getRoleColor(agent.name || agent._key) }"
+              >
+                <div class="participant-head">
+                  <span class="role-card-dot"></span>
+                  <el-input
+                    class="participant-name-input"
+                    :model-value="agent.name"
+                    size="small"
+                    placeholder="角色名称"
+                    aria-label="角色名称"
+                    @update:model-value="(val) => renameCustomAgent(agent, val)"
+                  />
+                  <span v-if="agent._source === 'ai'" class="ai-badge">✦ AI 生成</span>
+                  <button
+                    type="button"
+                    class="custom-del"
+                    title="删除该角色"
+                    @click="removeCustomAgent(idx)"
+                  >
+                    删除
+                  </button>
+                </div>
+                <label class="mini-field participant-role-field">
+                  <span>身份 / 职责</span>
+                  <el-input
+                    v-model="agent.role"
+                    :ref="(el) => setAgentTextareaRef(el, agent._key + ':role')"
+                    type="textarea"
+                    :autosize="{ minRows: 1, maxRows: 3 }"
+                    resize="none"
+                    size="small"
+                    placeholder="一句话职责与利益位置，如 下沉渠道与账期"
+                    aria-label="身份 / 职责"
+                  />
+                </label>
+                <div class="stance-line">
+                  <span class="stance-label">初始立场</span>
+                  <el-input
+                    v-model="agent.stance"
+                    size="small"
+                    placeholder="开场倾向，如「先试点三个月，再决定是否放量」"
+                  />
+                </div>
+                <div class="participant-grid">
+                  <label class="mini-field">
+                    <span>人设与关注重点</span>
+                    <el-input
+                      v-model="agent.persona"
+                      :ref="(el) => setAgentTextareaRef(el, agent._key + ':persona')"
+                      type="textarea"
+                      :autosize="{ minRows: 2, maxRows: 8 }"
+                      resize="none"
+                      size="small"
+                      placeholder="性格、利益位置与关注点：他会怎么反驳别人"
+                    />
+                  </label>
+                  <label class="mini-field">
+                    <span>职责边界</span>
+                    <el-input
+                      v-model="agent.mandate"
+                      :ref="(el) => setAgentTextareaRef(el, agent._key + ':mandate')"
+                      type="textarea"
+                      :autosize="{ minRows: 2, maxRows: 8 }"
+                      resize="none"
+                      size="small"
+                      placeholder="能拍板什么、对什么负责、不替谁做决定"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+            <p v-else class="empty-inline">还没有自定义参会角色。可用 AI 智能补全生成一组，或手动添加。</p>
+            <div class="add-row">
+              <button type="button" class="add-btn" @click="addCustomAgent()">＋ 添加角色</button>
+              <span class="add-hint">角色卡片可自由增删改</span>
+            </div>
+          </section>
 
-            <div class="custom-list">
-              <div v-for="(agent, idx) in customAgents" :key="agent._key" class="custom-card">
-                <div class="custom-head">
-                  <span class="custom-title">{{ agent.name || `自定义角色 ${idx + 1}` }}</span>
-                  <button type="button" class="custom-del" @click="removeCustomAgent(idx)">移除</button>
+          <!-- L2：背景与可选方案 -->
+          <section class="setup-section">
+            <div class="section-head">
+              <div class="section-heading">
+                <span class="section-title">背景与可选方案</span>
+                <span class="section-sub">背景 2 行精简；方案是讨论取值域</span>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">背景</label>
+              <el-input
+                v-model="form.context"
+                type="textarea"
+                :autosize="{ minRows: 2, maxRows: 4 }"
+                resize="none"
+                placeholder="已知约束、数据、先前结论（可空）"
+              />
+            </div>
+            <div class="field">
+              <label class="field-label">
+                可选方案
+                <span class="field-count">{{ parsedOptions.length }} 项</span>
+              </label>
+              <el-input
+                v-model="optionsText"
+                type="textarea"
+                :autosize="{ minRows: 3, maxRows: 6 }"
+                resize="none"
+                placeholder="每行一个方案，至少两个"
+              />
+              <p class="field-hint">模型只能在这些方案里选，不会自己发明新方案。</p>
+            </div>
+          </section>
+
+          <!-- L3：校准条件 -->
+          <section class="setup-section calibration-section">
+            <div class="section-head">
+              <div class="section-heading">
+                <span class="section-title">校准条件</span>
+                <span class="section-sub">核心焦点与讨论边界 · 可留空</span>
+              </div>
+            </div>
+            <div class="cal-field">
+              <div class="cal-head">
+                <label class="field-label">
+                  核心论点
+                  <span class="field-count">{{ keyArguments.length }} 条</span>
+                </label>
+                <span class="cal-hint">视角 / 阵营 + 最值得被回应的论点</span>
+              </div>
+              <div v-if="keyArguments.length" class="compact-list">
+                <div v-for="(item, idx) in keyArguments" :key="item._key" class="arg-row">
+                  <span class="row-index">{{ idx + 1 }}</span>
+                  <el-input
+                    v-model="item.side"
+                    size="small"
+                    class="side-input"
+                    placeholder="阵营标签"
+                  />
+                  <el-input
+                    v-model="item.point"
+                    type="textarea"
+                    :autosize="{ minRows: 1, maxRows: 3 }"
+                    resize="none"
+                    size="small"
+                    class="arg-point-input"
+                    placeholder="核心论点 / 争议焦点"
+                  />
+                  <button
+                    type="button"
+                    class="row-del"
+                    title="删除这条核心论点"
+                    @click="removeKeyArgument(idx)"
+                  >
+                    删除
+                  </button>
                 </div>
-                <div class="custom-grid">
-                  <el-input v-model="agent.name" size="small" placeholder="名称，如 县域经销商" />
-                  <el-input v-model="agent.role" size="small" placeholder="职责，如 下沉渠道与账期" />
+              </div>
+              <p v-else class="empty-inline">暂未填写核心论点（可留空）。</p>
+              <div class="add-row">
+                <button type="button" class="add-btn add-btn-quiet" @click="addKeyArgument">
+                  ＋ 添加核心论点
+                </button>
+              </div>
+            </div>
+
+            <div class="cal-field">
+              <div class="cal-head">
+                <label class="field-label">
+                  讨论边界
+                  <span class="field-count">{{ boundaries.length }} 条</span>
+                </label>
+                <span class="cal-hint">前提、预算、合规红线等可执行约束</span>
+              </div>
+              <div v-if="boundaries.length" class="compact-list">
+                <div v-for="(item, idx) in boundaries" :key="item._key" class="boundary-row">
+                  <span class="row-index">{{ idx + 1 }}</span>
+                  <el-input
+                    v-model="item.text"
+                    type="textarea"
+                    :autosize="{ minRows: 1, maxRows: 2 }"
+                    resize="none"
+                    size="small"
+                    placeholder="如：预算不超过 500 万 / 不裁员"
+                  />
+                  <button
+                    type="button"
+                    class="row-del"
+                    title="删除这条边界"
+                    @click="removeBoundary(idx)"
+                  >
+                    删除
+                  </button>
                 </div>
+              </div>
+              <p v-else class="empty-inline">暂未填写讨论边界（可留空）。</p>
+              <div class="add-row">
+                <button type="button" class="add-btn add-btn-quiet" @click="addBoundary">
+                  ＋ 添加边界
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- L3：高级评估与立场设置（默认折叠） -->
+          <div class="advanced-wrap">
+            <button
+              type="button"
+              class="advanced-toggle"
+              :aria-expanded="advancedOpen"
+              @click="advancedOpen = !advancedOpen"
+            >
+              <span class="adv-title-wrap">
+                <span class="adv-title">高级评估与立场设置</span>
+                <span class="optional-tag">可选</span>
+              </span>
+              <span class="adv-summary">{{ stanceSummary }} · {{ criteriaSummary }}</span>
+              <span class="adv-chevron" :class="{ open: advancedOpen }" aria-hidden="true">⌄</span>
+            </button>
+            <div v-show="advancedOpen" class="advanced-body">
+              <div class="field">
+                <label class="field-label">
+                  细化立场选项
+                  <span class="field-count">{{ stanceLabelList.length }} 项</span>
+                </label>
                 <el-input
-                  v-model="agent.persona"
+                  v-model="stanceLabelsText"
                   type="textarea"
-                  :rows="2"
-                  size="small"
-                  placeholder="性格与关注点（可空）：他会怎么反驳别人"
+                  :autosize="{ minRows: 3, maxRows: 6 }"
+                  resize="none"
+                  placeholder="每行一个立场（3–5 个），例如：全面跟进 / 小幅跟进 / 不跟进 / 转非价格竞争"
                 />
-                <el-input
-                  v-model="agent.prior"
-                  size="small"
-                  placeholder="默认倾向（可空），如 倾向先试点再放量"
-                />
+                <p class="field-hint">留空则用通用四档（强烈支持 / 有条件支持 / 观望 / 反对）。</p>
+              </div>
+              <div class="field advanced-field-last">
+                <label class="field-label">评价准则</label>
+                <el-select
+                  v-model="form.criteria"
+                  style="width: 100%"
+                  clearable
+                  placeholder="不做多准则评估"
+                >
+                  <el-option v-for="c in criteriaSets" :key="c.id" :label="c.name" :value="c.id" />
+                </el-select>
+                <p v-if="currentCriteria" class="field-hint">
+                  {{ currentCriteria.description }}
+                  <span class="hint-em">{{ criteriaWeights }}</span>
+                </p>
+                <p v-else class="field-hint">
+                  开启后，会议结束每个角色会按同一套准则给所有方案打分（S4）；不开启则跳过评分。
+                </p>
               </div>
             </div>
           </div>
-
-
         </div>
       </section>
 
-      <!-- 右：参数 -->
       <section class="col-side">
-        <div class="panel">
+        <div class="launch-card panel">
+          <div class="launch-head">
+            <span class="launch-eyebrow">S5 发起会议</span>
+            <span class="launch-tag">会前校准已完成</span>
+          </div>
+          <button type="button" class="launch-btn" :disabled="!valid" @click="startMeeting">
+            <span>确认并启动决策</span>
+            <span class="launch-arrow" aria-hidden="true">→</span>
+          </button>
+          <p class="launch-note" :class="{ warning: !valid }">
+            {{ valid ? launchSummary : validationHint }}
+          </p>
+          <div v-if="valid && (keyArgumentCount || boundaryCount)" class="launch-calib">
+            <span v-if="keyArgumentCount" class="launch-calib-item">
+              核心焦点 {{ keyArgumentCount }} 条
+            </span>
+            <span v-if="boundaryCount" class="launch-calib-item">
+              讨论边界 {{ boundaryCount }} 条
+            </span>
+          </div>
+        </div>
+
+        <div class="panel params-panel">
           <div class="panel-head">
             <span class="panel-title">会议参数</span>
             <span class="panel-note">S3 讨论收敛</span>
           </div>
-
           <div class="field">
             <label class="field-label">收敛模式</label>
-            <div class="radio-stack">
+            <div class="mode-list">
               <label
-                v-for="m in modes"
-                :key="m.id"
-                class="radio-card"
-                :class="{ checked: form.mode === m.id }"
+                v-for="mode in modes"
+                :key="mode.id"
+                class="mode-card"
+                :class="{ active: form.mode === mode.id }"
               >
-                <input type="radio" :value="m.id" v-model="form.mode" @change="onModeChange" />
-                <span class="radio-body">
-                  <span class="radio-title">{{ m.label }}</span>
-                  <span class="radio-desc">{{ m.hint }}</span>
+                <input
+                  type="radio"
+                  name="meeting-mode"
+                  :value="mode.id"
+                  :checked="form.mode === mode.id"
+                  @change="form.mode = mode.id; onModeChange()"
+                />
+                <span class="mode-main">
+                  <span class="mode-label">{{ mode.label }}</span>
+                  <span class="mode-desc">{{ mode.description }}</span>
                 </span>
               </label>
             </div>
           </div>
-
           <div class="field">
             <label class="field-label">议程模板</label>
-            <el-select v-model="form.agenda" style="width: 100%" @change="onAgendaChange">
-              <el-option label="不分阶段（每轮谈同一件事）" value="" />
-              <el-option
-                v-for="a in agendas"
-                :key="a.id"
-                :label="`${a.name} · ${a.total_rounds} 轮`"
-                :value="a.id"
-              />
+            <el-select
+              v-model="form.agenda"
+              style="width: 100%"
+              clearable
+              placeholder="按轮自由推进（无阶段）"
+              @change="onAgendaChange"
+            >
+              <el-option v-for="a in agendas" :key="a.id" :label="a.name" :value="a.id" />
             </el-select>
-            <p class="field-hint" v-if="currentAgenda">{{ agendaStages }}</p>
-            <p class="field-hint" v-else>分阶段会把会议拆成「先发散、再质询、最后收敛」，避免模型第一轮就直接选方案。</p>
+            <p v-if="currentAgenda" class="field-hint">
+              {{ agendaStages }}。{{ currentAgenda.description }}
+            </p>
+            <p v-else class="field-hint">
+              不选则按默认节奏逐轮推进，直到收敛、停滞或达到轮数上限。
+            </p>
           </div>
 
-          <div class="field-row">
-            <div class="field compact">
-              <label class="field-label">最大轮数</label>
-              <el-slider v-model="form.max_rounds" :min="1" :max="20" show-input :show-input-controls="false" />
+          <div class="param-grid">
+            <div class="param-cell">
+              <label class="field-label">
+                最大轮数
+                <span class="field-count">{{ form.max_rounds }}</span>
+              </label>
+              <el-slider v-model="form.max_rounds" :min="1" :max="20" :show-input="false" />
+            </div>
+            <div class="param-cell">
+              <label class="field-label">
+                发言温度
+                <span class="field-count">{{ Number(form.temperature).toFixed(2) }}</span>
+              </label>
+              <el-slider v-model="form.temperature" :min="0" :max="1" :step="0.05" :show-input="false" />
+            </div>
+            <div class="param-cell">
+              <label class="field-label">
+                共识阈值
+                <span class="field-count">{{ Number(form.consensus_threshold).toFixed(2) }}</span>
+              </label>
+              <el-slider
+                v-model="form.consensus_threshold"
+                :min="0.5"
+                :max="0.99"
+                :step="0.01"
+                :show-input="false"
+              />
+            </div>
+            <div class="param-cell">
+              <label class="field-label">
+                裁判采样
+                <span class="field-count">{{ form.judge_samples }} 次</span>
+              </label>
+              <el-slider v-model="form.judge_samples" :min="1" :max="9" :step="1" :show-input="false" />
             </div>
           </div>
-
-          <div class="field-row">
-            <div class="field compact">
-              <label class="field-label">发言温度</label>
-              <el-slider v-model="form.temperature" :min="0" :max="1" :step="0.05" show-input :show-input-controls="false" />
-            </div>
-          </div>
-
-          <div class="field">
+          <p class="param-tip">共识阈值与裁判采样为低频高阶调参；每轮多采几次取均值，读数更稳。</p>
+          <div class="field feedback-field">
             <label class="field-label">群体分布反馈</label>
             <el-radio-group v-model="form.feedback">
               <el-radio value="distribution">显示匿名分布</el-radio>
               <el-radio value="none">不显示</el-radio>
             </el-radio-group>
-            <p class="field-hint">显示分布会让角色看见「大家怎么想」，加速收敛但也放大从众；关闭后更接近独立判断。</p>
+            <p class="field-hint">显示分布会加速收敛但也放大从众；关闭后更接近独立判断。</p>
           </div>
-
-          <div class="field">
-            <label class="field-label">共识阈值</label>
-            <el-slider v-model="form.consensus_threshold" :min="0.5" :max="0.99" :step="0.01" show-input :show-input-controls="false" />
-          </div>
-
-          <div class="field">
-            <label class="field-label">
-              裁判采样次数
-              <span class="field-count">{{ form.judge_samples }} 次 / 轮</span>
-            </label>
-            <el-slider v-model="form.judge_samples" :min="1" :max="9" :step="1" show-input :show-input-controls="false" />
-            <p class="field-hint">
-              观察员的共识打分是整场会议里最大的噪声源。每轮多采几次取均值，
-              读数会更稳（标准差按 1/√k 收缩），代价是每轮多 k-1 次裁判调用。
-              做对比实验时建议 3 次；只看单场结论用 1 次即可。
-            </p>
-          </div>
-        </div>
-
-        <div class="launch">
-          <button class="launch-btn" :disabled="!valid" @click="startMeeting">
-            开始会议
-            <span class="launch-arrow">→</span>
-          </button>
-          <p class="launch-note">
-            {{ valid ? launchSummary : '需要议题、至少两个方案、至少两个角色' }}
-          </p>
         </div>
       </section>
     </div>
@@ -299,10 +516,10 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { expandTopicApi, fetchMeta } from '../api'
+import { expandStructuredTopicApi, fetchMeta } from '../api'
 import { getRoleColor } from '../utils/roleColor'
 
 const router = useRouter()
@@ -318,43 +535,45 @@ const loading = ref(true)
 const loadError = ref('')
 const maxAgents = ref(8)
 
-// 自定义角色：这里存的是前端草稿（带 _key 做 v-for 的稳定 key），
-// 提交时才去掉 _key 传给后端。id 由后端按名字生成，前端不自己造，
-// 否则同一场会议前后两次生成 id 不一致，存档就对不上了。
+// 自定义 / AI 角色草稿：_key 做 v-for 的稳定 key，提交时去掉下划线字段。
+// 角色名是前端引用自定义角色的唯一句柄（custom-name:<name>），
+// 改名时必须同步维护 form.agent_ids，否则提交会报「未知角色」或角色失配。
 const customAgents = ref([])
 const expanding = ref(false)
 const expandNote = ref('')
+const expandTone = ref('ok')
+const expandRejected = ref(false)
+const expandStats = ref(null)
+const extraRequirements = ref('')
+const keyArguments = ref([])
+const boundaries = ref([])
+const advancedOpen = ref(false)
 let customSeq = 0
+let dynamicSeq = 0
 
-function blankCustomAgent(patch = {}) {
-  customSeq += 1
-  return {
-    _key: `c${customSeq}`,
-    name: '',
-    role: '',
-    persona: '',
-    mandate: '',
-    prior: '',
-    ...patch,
-  }
+// AI 补全是一批角色整体替换：此时 el-input 的 autosize watcher 可能来不及
+// 按新内容重算 textarea 高度，表现为 persona/mandate 停在 2 行被裁剪。
+// 因此在状态更新后的下一帧显式调用暴露的 resizeTextarea()，保证完整展开。
+const agentTextareaRefs = new Map()
+function setAgentTextareaRef(el, key) {
+  if (el) agentTextareaRefs.set(key, el)
+  else agentTextareaRefs.delete(key)
 }
-
-function addCustomAgent(patch = {}) {
-  if (customAgents.value.length >= maxAgents.value) {
-    ElMessage.warning(`一场会议最多 ${maxAgents.value} 个角色`)
-    return null
-  }
-  const agent = blankCustomAgent(patch)
-  customAgents.value.push(agent)
-  return agent
+async function resizeAgentTextareas() {
+  await nextTick()
+  for (const el of agentTextareaRefs.values()) el?.resizeTextarea?.()
+  await nextTick()
+  for (const el of agentTextareaRefs.values()) el?.resizeTextarea?.()
 }
-
-function removeCustomAgent(idx) {
-  const [removed] = customAgents.value.splice(idx, 1)
-  if (removed) {
-    // 角色被删了，勾选列表里也要同步摘掉，否则提交时会报「未知角色」
-    form.agent_ids = form.agent_ids.filter((id) => !String(id).startsWith('custom-'))
-  }
+// 窗口宽度变化会改变卡片内两栏文本域的换行数，autosize 只在输入时重算，
+// 不随容器宽度变化；这里监听 resize 后重新量一次，避免窄屏下文字被切半行。
+let agentResizeTimer = null
+function scheduleAgentResize() {
+  if (agentResizeTimer) clearTimeout(agentResizeTimer)
+  agentResizeTimer = setTimeout(() => {
+    agentResizeTimer = null
+    resizeAgentTextareas()
+  }, 80)
 }
 
 const form = reactive({
@@ -378,6 +597,37 @@ const optionsText = ref('')
 const stanceLabelsText = ref('')
 const knownStanceOptions = ref([])
 
+function nextDynamicKey(prefix) {
+  dynamicSeq += 1
+  return `${prefix}${dynamicSeq}`
+}
+
+function blankCustomAgent(patch = {}) {
+  customSeq += 1
+  return {
+    _key: `c${customSeq}`,
+    _source: 'manual',
+    name: '',
+    role: '',
+    stance: '',
+    persona: '',
+    mandate: '',
+    ...patch,
+  }
+}
+
+function customRefOf(name) {
+  return `custom-name:${String(name || '').trim()}`
+}
+
+function isCustomRef(id) {
+  return String(id).startsWith('custom-name:')
+}
+
+function trimText(value) {
+  return String(value ?? '').trim()
+}
+
 const stanceLabelList = computed(() =>
   stanceLabelsText.value.split('\n').map((s) => s.trim()).filter(Boolean),
 )
@@ -395,26 +645,29 @@ function setStanceOptions(list) {
   stanceLabelsText.value = knownStanceOptions.value.map((item) => item.label).join('\n')
 }
 
-// 内置角色 + 自定义角色一起进下拉框，用户不必记住哪些是自己加的。
-// 自定义角色的 value 用 name 而不是 id：id 由后端生成，前端拿不到，
-// 提交时后端会按 custom_agents 里的 name 重新对账。
-const allAgents = computed(() => [
-  ...Object.values(agents.value),
-  ...customAgents.value
-    .filter((a) => a.name.trim())
-    .map((a) => ({
-      id: `custom-name:${a.name.trim()}`,
-      name: a.name.trim(),
-      role: a.role || '自定义职责',
-      custom: true,
-    })),
-])
+// 内置角色下拉只负责内置角色；自定义 / AI 角色是下方卡片，始终作为参会者管理。
+const builtinAgents = computed(() => Object.values(agents.value))
+
+const builtinAgentIds = computed({
+  get() {
+    return form.agent_ids.filter((id) => !isCustomRef(id))
+  },
+  set(ids) {
+    const unique = [...new Set((ids || []).filter((id) => !isCustomRef(id)))]
+    const customRefs = form.agent_ids.filter(isCustomRef)
+    // 自定义卡片（含尚未命名的）也占名额，提前截断，避免提交时才被后端拒绝。
+    const allowed = Math.max(0, maxAgents.value - customAgents.value.length)
+    let next = unique
+    if (next.length > allowed) {
+      ElMessage.warning(`一场会议最多 ${maxAgents.value} 个角色`)
+      next = next.slice(0, allowed)
+    }
+    form.agent_ids = [...next, ...customRefs]
+  },
+})
+
 const currentScenario = computed(() => scenarios.value.find((s) => s.id === scenarioId.value) || null)
 
-const selectedAgents = computed(() => {
-  const byId = new Map(allAgents.value.map((a) => [a.id, a]))
-  return form.agent_ids.map((id) => byId.get(id)).filter(Boolean)
-})
 const currentMode = computed(() => modes.value.find((m) => m.id === form.mode) || null)
 const currentAgenda = computed(() => agendas.value.find((a) => a.id === form.agenda) || null)
 const currentCriteria = computed(() => criteriaSets.value.find((c) => c.id === form.criteria) || null)
@@ -451,15 +704,20 @@ const parsedOptions = computed(() =>
   optionsText.value.split('\n').map((s) => s.trim()).filter(Boolean),
 )
 
-const valid = computed(
-  () => form.topic.trim() && parsedOptions.value.length >= 2 && form.agent_ids.length >= 2,
-)
+const valid = computed(() => Boolean(
+  form.topic.trim()
+  && parsedOptions.value.length >= 2
+  && form.agent_ids.length >= 2
+  && form.agent_ids.length <= maxAgents.value,
+))
 
-// 提交前把「名字引用」和实际勾选对齐：用户可能加了角色却没勾，
-// 或者删了角色但勾选里还留着，这两种都会让后端报「未知角色」。
-const customSelection = computed(() =>
-  form.agent_ids.filter((id) => String(id).startsWith('custom-name:')),
-)
+const validationHint = computed(() => {
+  if (!form.topic.trim()) return '需要填写议题'
+  if (parsedOptions.value.length < 2) return '至少需要两个方案'
+  if (form.agent_ids.length < 2) return '至少需要两个角色'
+  if (form.agent_ids.length > maxAgents.value) return `一场会议最多 ${maxAgents.value} 个角色`
+  return '需要议题、至少两个方案、至少两个角色'
+})
 
 const launchSummary = computed(() => {
   const parts = [
@@ -471,12 +729,120 @@ const launchSummary = computed(() => {
   return parts.join(' · ')
 })
 
+// 补全结果摘要条：只展示成功/兜底生成的结果，更换预设或重新补全前清空。
+const expandStatusLabel = computed(() => {
+  if (expandTone.value === 'ok') return '✓ 补全完成'
+  if (expandTone.value === 'warn') return '⚠ 兜底结果'
+  if (expandTone.value === 'error') {
+    return expandRejected.value ? '数据含义不明 · 未补全' : '✕ 补全失败'
+  }
+  return ''
+})
+
+const stanceSummary = computed(() => {
+  const count = stanceLabelList.value.length
+  return count ? `立场 ${count} 档` : '立场：通用四档'
+})
+
+const criteriaSummary = computed(() => (
+  currentCriteria.value ? `准则：${currentCriteria.value.name}` : '准则：未启用'
+))
+
+// 与最终 payload 使用同一套过滤规则，右侧摘要与实际提交一致。
+const keyArgumentCount = computed(() => keyArguments.value.filter(
+  (item) => trimText(item.side) && trimText(item.point),
+).length)
+
+const boundaryCount = computed(() => boundaries.value
+  .map((item) => trimText(item.text))
+  .filter(Boolean)
+  .length)
+
+// ---- 自定义 / AI 角色编辑 ----
+
+function addCustomAgent(patch = {}) {
+  const reserved = form.agent_ids.length
+    + customAgents.value.filter((a) => !trimText(a.name)).length
+  if (reserved >= maxAgents.value) {
+    ElMessage.warning(`一场会议最多 ${maxAgents.value} 个角色`)
+    return null
+  }
+  const agent = blankCustomAgent(patch)
+  customAgents.value.push(agent)
+  const name = trimText(agent.name)
+  if (name) {
+    const ref = customRefOf(name)
+    if (!form.agent_ids.includes(ref)) form.agent_ids.push(ref)
+  }
+  return agent
+}
+
+function removeCustomAgent(idx) {
+  const [removed] = customAgents.value.splice(idx, 1)
+  if (!removed) return
+  const name = trimText(removed.name)
+  if (!name) return
+  const ref = customRefOf(name)
+  // 只有同名角色都不存在时才移除引用，避免同名卡片误伤另一个。
+  if (!customAgents.value.some((a) => customRefOf(a.name) === ref)) {
+    form.agent_ids = form.agent_ids.filter((id) => id !== ref)
+  }
+}
+
+// 改名是这里最敏感的一步：先摘掉旧名字引用，再挂上新名字引用。
+// 名称清空时暂时取消该角色的参会引用；重新填名后会自动恢复参会。
+function renameCustomAgent(agent, rawValue) {
+  const nextRaw = String(rawValue ?? '')
+  const prevName = trimText(agent.name)
+  const nextName = trimText(nextRaw)
+  agent.name = nextRaw
+  if (prevName === nextName) return
+
+  const prevRef = prevName ? customRefOf(prevName) : ''
+  const nextRef = nextName ? customRefOf(nextName) : ''
+  const idx = prevRef ? form.agent_ids.indexOf(prevRef) : -1
+
+  if (idx !== -1) {
+    if (nextRef && !form.agent_ids.includes(nextRef)) {
+      form.agent_ids.splice(idx, 1, nextRef)
+    } else {
+      form.agent_ids.splice(idx, 1)
+    }
+    return
+  }
+  if (!nextRef) return
+  if (form.agent_ids.length >= maxAgents.value) {
+    ElMessage.warning(`一场会议最多 ${maxAgents.value} 个角色`)
+    return
+  }
+  if (!form.agent_ids.includes(nextRef)) form.agent_ids.push(nextRef)
+}
+
+// ---- 核心论点 / 讨论边界 ----
+
+function addKeyArgument() {
+  keyArguments.value.push({ _key: nextDynamicKey('k'), side: '', point: '' })
+}
+
+function removeKeyArgument(idx) {
+  keyArguments.value.splice(idx, 1)
+}
+
+function addBoundary() {
+  boundaries.value.push({ _key: nextDynamicKey('b'), text: '' })
+}
+
+function removeBoundary(idx) {
+  boundaries.value.splice(idx, 1)
+}
+
 function applyScenario(id) {
   const s = scenarios.value.find((x) => x.id === id)
   if (!s) return
   form.topic = s.topic
   form.context = s.context
   optionsText.value = s.options.join('\n')
+  setStanceOptions(s.stance_options || [])
   form.mode = s.mode
   form.agenda = s.agenda || ''
   form.criteria = s.criteria || ''
@@ -484,6 +850,13 @@ function applyScenario(id) {
   form.max_rounds = s.max_rounds
   form.feedback = s.feedback
   presetIdx.value = null
+  // 模板同时设定了角色：清掉上一组自定义 / AI 角色和结构化字段，避免残留引用。
+  customAgents.value = []
+  keyArguments.value = []
+  boundaries.value = []
+  expandNote.value = ''
+  expandTone.value = 'ok'
+  expandStats.value = null
 }
 
 // 选了带阶段的议程，轮数至少要够走完阶段，否则最后两个阶段永远进不去。
@@ -507,6 +880,11 @@ function applyPreset() {
   form.context = p.context
   optionsText.value = p.options.join('\n')
   setStanceOptions(p.stance_options || [])
+  keyArguments.value = []
+  boundaries.value = []
+  expandNote.value = ''
+  expandTone.value = 'ok'
+  expandStats.value = null
 }
 
 async function loadMeta() {
@@ -520,6 +898,7 @@ async function loadMeta() {
     modes.value = meta.modes || []
     agendas.value = meta.agendas || []
     criteriaSets.value = meta.criteria_sets || []
+    maxAgents.value = Number(meta.limits?.max_agents) || 8
     form.mode = meta.default_mode || 'delphi'
     form.agent_ids = [...(meta.default_agent_ids || [])]
     if (meta.default_config) {
@@ -537,73 +916,147 @@ async function loadMeta() {
   }
 }
 
-onMounted(loadMeta)
+onMounted(() => {
+  loadMeta()
+  window.addEventListener('resize', scheduleAgentResize)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', scheduleAgentResize)
+  if (agentResizeTimer) clearTimeout(agentResizeTimer)
+})
 
-async function expandTopic() {
-  const seed = form.topic.trim()
+// 提交前把「名字引用」和卡片重新对齐：内置 id 保留，所有已命名的自定义角色都参会。
+// 正常情况下改名处理器已经实时同步，这里再做一次兜底，确保 payload 绝不含旧名字。
+function reconcileAgentIds() {
+  const builtin = [...new Set(form.agent_ids.filter((id) => !isCustomRef(id)))]
+  const custom = customAgents.value
+    .map((a) => trimText(a.name))
+    .filter(Boolean)
+    .map((name) => customRefOf(name))
+  form.agent_ids = [...new Set([...builtin, ...custom])]
+}
+
+function existingCustomAgents() {
+  return customAgents.value
+    .filter((a) => trimText(a.name))
+    .map((a) => ({
+      name: trimText(a.name),
+      role: trimText(a.role),
+      stance: trimText(a.stance),
+      persona: trimText(a.persona),
+      mandate: trimText(a.mandate),
+    }))
+}
+
+async function expandStructuredTopic() {
+  if (expanding.value) return
+  const seed = trimText(form.topic)
   if (!seed) {
-    ElMessage.warning('先写一句话想法，再点延申')
+    ElMessage.warning('先写一句话想法，再点 AI 智能补全')
     return
   }
   expanding.value = true
   expandNote.value = ''
+  expandRejected.value = false
+  expandStats.value = null
   try {
-    const result = await expandTopicApi(
+    const result = await expandStructuredTopicApi(
       seed,
-      form.context.trim(),
-      customAgents.value.filter((a) => a.name.trim()),
+      trimText(extraRequirements.value),
+      existingCustomAgents(),
     )
+
+    // 输入含义不明：直接红色拦截，绝不覆盖/清空用户当前表单内容。
+    if (result?.rejected === true) {
+      const reason = trimText(result.reject_reason) || '输入内容含义不明，无法自动补全。'
+      expandStats.value = null
+      expandTone.value = 'error'
+      expandRejected.value = true
+      expandNote.value = `${reason} 建议输入疑问句或对比项，例如「MC好玩还是迷你好玩」。`
+      ElMessage.error('输入含义不明，未进行 AI 补全，已保留原输入')
+      return
+    }
+
+    // 以下更新全部放在请求成功之后：失败时用户原输入保持原样。
+    if (result.refined_topic) form.topic = trimText(result.refined_topic)
+    if (typeof result.background === 'string') form.context = result.background
+    if (Array.isArray(result.options)) {
+      optionsText.value = result.options.map((o) => trimText(o)).filter(Boolean).join('\n')
+    }
+    if (Array.isArray(result.stance_options)) setStanceOptions(result.stance_options)
+
+    if (Array.isArray(result.participants)) {
+      customAgents.value = result.participants
+        .map((p) => blankCustomAgent({
+          _source: 'ai',
+          name: trimText(p?.name),
+          role: trimText(p?.role),
+          stance: trimText(p?.stance ?? p?.prior),
+          persona: trimText(p?.persona),
+          mandate: trimText(p?.mandate),
+        }))
+        .filter((a) => a.name)
+      // AI 补全给出的是完整参会名单，直接替换当前参会引用（含内置角色选择）。
+      form.agent_ids = customAgents.value.map((a) => customRefOf(a.name))
+    }
+
+    if (Array.isArray(result.key_arguments)) {
+      keyArguments.value = result.key_arguments
+        .map((item) => ({
+          _key: nextDynamicKey('k'),
+          side: trimText(item?.side),
+          point: trimText(item?.point),
+        }))
+        .filter((item) => item.side || item.point)
+    }
+    if (Array.isArray(result.boundaries)) {
+      boundaries.value = result.boundaries
+        .map((text) => ({ _key: nextDynamicKey('b'), text: trimText(text) }))
+        .filter((item) => item.text)
+    }
+
+    presetIdx.value = null
+    scenarioId.value = ''
+
+    await resizeAgentTextareas()
+
+    expandStats.value = {
+      participants: customAgents.value.length,
+      options: parsedOptions.value.length,
+      key_arguments: keyArguments.value.length,
+      boundaries: boundaries.value.length,
+    }
 
     if (result.degraded) {
-      // 降级不是失败：后端仍给了可用的兜底配置，只是角色比较泛用。
-      expandNote.value = `模型没接上（${result.degraded_reason || '未知原因'}），已用通用角色兜底，建议手动改一下。`
-      ElMessage.warning('模型不可用，已生成通用兜底配置')
+      expandTone.value = 'warn'
+      expandNote.value = `AI 模型暂未连接（${result.degraded_reason || '未知原因'}），已生成兜底方案，可继续微调后启动会议。`
+      ElMessage.warning('已生成兜底方案，可继续微调')
     } else {
-      expandNote.value = '已延申：请检查论题与角色是否符合你的判断，可直接修改。'
-      ElMessage.success('延申完成')
-    }
-
-    if (result.topic) form.topic = result.topic
-    if (result.context) form.context = result.context
-    if (Array.isArray(result.options) && result.options.length) {
-      optionsText.value = result.options.join('\n')
-    }
-    if (Array.isArray(result.stance_options) && result.stance_options.length) {
-      setStanceOptions(result.stance_options)
-    }
-
-    // 角色：保留用户已经手写的自定义角色，模型给的补在后面。
-    // 不能直接覆盖——用户手写的往往比模型编的更贴合实际。
-    const existingNames = new Set(
-      customAgents.value.map((a) => a.name.trim()).filter(Boolean),
-    )
-    for (const agent of result.agents || []) {
-      const name = String(agent.name || '').trim()
-      if (!name || existingNames.has(name)) continue
-      const added = addCustomAgent({
-        name,
-        role: agent.role || '',
-        persona: agent.persona || '',
-        mandate: agent.mandate || '',
-        prior: agent.prior || '',
-      })
-      if (!added) break
-      existingNames.add(name)
-      // 延申出来的角色默认就选中，否则用户还得手动一个个勾
-      form.agent_ids.push(`custom-name:${name}`)
+      expandTone.value = 'ok'
+      expandNote.value = '结果已填入下方字段，可继续微调；如无需要也可直接启动会议。'
+      ElMessage.success('AI 智能补全完成')
     }
   } catch (err) {
-    expandNote.value = `延申失败：${err?.message || '未知错误'}。你写的内容没有被改动。`
-    ElMessage.error('延申失败')
+    expandStats.value = null
+    expandRejected.value = false
+    expandTone.value = 'error'
+    expandNote.value = `智能补全失败：${err?.message || '未知错误'}。你原来的输入没有被改动，可直接手动填写发起会议。`
+    ElMessage.error('智能补全失败，已保留你的输入')
   } finally {
     expanding.value = false
   }
 }
 
 function startMeeting() {
+  reconcileAgentIds()
   form.options = parsedOptions.value
   if (!valid.value) {
-    ElMessage.warning('请填写议题、至少两个方案，并选择至少两个角色')
+    ElMessage.warning(validationHint.value)
+    return
+  }
+  const customNames = customAgents.value.map((a) => trimText(a.name)).filter(Boolean)
+  if (new Set(customNames).size !== customNames.length) {
+    ElMessage.warning('自定义角色名称不能重复')
     return
   }
   const stanceCount = stanceLabelList.value.length
@@ -611,23 +1064,36 @@ function startMeeting() {
     ElMessage.warning('细化立场选项要写 3–5 个（留空则用通用四档）')
     return
   }
-  // 自定义角色去掉前端的 _key 草稿字段再提交
   const custom = customAgents.value
-    .filter((a) => a.name.trim())
+    .filter((a) => trimText(a.name))
     .map((a) => ({
-      name: a.name.trim(),
-      role: a.role.trim(),
-      persona: a.persona.trim(),
-      mandate: a.mandate.trim(),
-      prior: a.prior.trim(),
+      name: trimText(a.name),
+      role: trimText(a.role),
+      stance: trimText(a.stance),
+      // 兼容旧字段：后端 _spec_from_dict 优先读 stance，读不到再读 prior。
+      prior: trimText(a.stance),
+      persona: trimText(a.persona),
+      mandate: trimText(a.mandate),
     }))
+  const keyArgumentsPayload = keyArguments.value
+    .map((item) => ({
+      side: trimText(item.side),
+      point: trimText(item.point),
+    }))
+    .filter((item) => item.side && item.point)
+  const boundariesPayload = boundaries.value
+    .map((item) => trimText(item.text))
+    .filter(Boolean)
+
   const payload = {
-    topic: form.topic.trim(),
-    context: form.context.trim(),
+    topic: trimText(form.topic),
+    context: trimText(form.context),
     options: form.options,
     stance_options: stanceOptionsPayload.value,
     agent_ids: form.agent_ids,
     custom_agents: custom,
+    key_arguments: keyArgumentsPayload,
+    boundaries: boundariesPayload,
     mode: form.mode,
     agenda: form.agenda || '',
     criteria: form.criteria || '',
@@ -646,10 +1112,10 @@ function startMeeting() {
 .setup {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 28px 24px 56px;
+  padding: 26px 24px 56px;
 }
 
-.page-head { margin-bottom: 20px; }
+.page-head { margin-bottom: 18px; }
 .page-eyebrow {
   font-size: 11px;
   font-weight: 600;
@@ -658,12 +1124,12 @@ function startMeeting() {
   text-transform: uppercase;
   margin-bottom: 6px;
 }
-.page-title { font-size: 26px; line-height: 1.3; letter-spacing: -0.02em; margin-bottom: 8px; }
-.page-lede { margin: 0; max-width: 640px; font-size: 13px; line-height: 1.7; color: var(--df-text-secondary); }
+.page-title { font-size: 25px; line-height: 1.3; letter-spacing: -0.02em; margin-bottom: 7px; }
+.page-lede { margin: 0; max-width: 660px; font-size: 13px; line-height: 1.7; color: var(--df-text-secondary); }
 
 .grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.68fr) minmax(300px, 0.92fr);
   gap: 16px;
   align-items: start;
 }
@@ -675,32 +1141,203 @@ function startMeeting() {
   box-shadow: var(--df-shadow);
   padding: 16px 18px;
 }
+.main-panel { padding: 13px 18px 16px; }
 
-.col-side { position: sticky; top: 72px; display: flex; flex-direction: column; gap: 12px; }
-
-.panel-head {
+/* ---------- L0 额外快捷填充 ---------- */
+.quick-bar {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  margin: -1px -2px 10px;
+  background: var(--df-surface-subtle);
+  border: 1px solid var(--df-border);
+  border-radius: var(--df-radius-sm);
+}
+.quick-label {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--df-text-muted);
+}
+.quick-sub { flex: none; margin-left: 2px; font-size: 10px; color: var(--df-text-muted); }
+.quick-select { width: 180px; }
+.quick-select :deep(.el-select__wrapper) { min-height: 24px; padding: 1px 8px; font-size: 11.5px; }
+.quick-tip { margin-left: auto; font-size: 10.5px; color: var(--df-text-muted); white-space: nowrap; }
+
+.quick-note {
+  margin: -5px 2px 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--df-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.load-error { margin-top: 6px; font-size: 11.5px; color: var(--df-danger); }
+
+/* ---------- L1 核心论题 Hero 区 ---------- */
+.hero {
+  border: 1px solid #BFDBFE;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #F5F9FF 0%, #FFFFFF 78%);
+  padding: 13px 14px 12px;
+  margin-bottom: 16px;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.05);
+}
+.hero-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 8px; }
+.hero-label { font-size: 14px; font-weight: 700; color: var(--df-text); line-height: 1.3; }
+.hero-req {
+  flex: none;
+  padding: 0 7px;
+  border: 1px solid #BFDBFE;
+  border-radius: 999px;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 17px;
+}
+.hero-note { margin-left: auto; font-size: 10.5px; line-height: 1.4; color: var(--df-text-muted); }
+.hero-input :deep(.el-textarea__inner) {
+  padding: 9px 11px;
+  border-color: #C7DBFB;
+  background: var(--df-surface);
+  font-size: 14.5px;
+  line-height: 1.65;
+  resize: vertical;
+}
+.hero-input :deep(.el-textarea__inner:focus) {
+  border-color: var(--df-primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.11);
+}
+
+.hero-actions { display: flex; align-items: flex-end; gap: 12px; margin-top: 9px; flex-wrap: wrap; }
+.hero-extra { flex: 1; min-width: 220px; }
+.extra-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--df-text-secondary);
+}
+.optional-tag {
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--df-text-muted);
+  border: 1px solid var(--df-border);
+  border-radius: 999px;
+  padding: 0 6px;
+  line-height: 16px;
+}
+
+.expand-primary {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--df-primary);
+  color: #fff;
+  font-family: var(--df-font);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 3px 8px rgba(37, 99, 235, 0.22);
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+.expand-primary:hover:not(:disabled) { background: #1D4ED8; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.28); }
+.expand-primary:disabled { background: #93C5FD; box-shadow: none; cursor: not-allowed; }
+
+.btn-spinner {
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: setup-spin 0.7s linear infinite;
+  flex: none;
+}
+@keyframes setup-spin { to { transform: rotate(360deg); } }
+
+.result-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--df-border);
+  border-radius: 8px;
+  background: var(--df-surface-subtle);
+}
+.result-bar.tone-ok { border-color: #A7F3D0; background: #ECFDF5; }
+.result-bar.tone-warn { border-color: #FDE68A; background: #FFFBEB; }
+.result-bar.tone-error {
+  border-color: #F87171;
+  border-left: 3px solid #DC2626;
+  background: #FEF2F2;
+  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.08);
+}
+.result-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.result-status { font-size: 11.5px; font-weight: 600; color: var(--df-text); display: inline-flex; align-items: center; gap: 5px; }
+.tone-ok .result-status { color: #047857; }
+.tone-warn .result-status { color: #B45309; }
+.tone-error .result-status { color: #B91C1C; }
+.tone-error .result-status::before {
+  content: '!';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #DC2626;
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1;
+  flex: none;
+}
+.tone-error .result-note { color: #991B1B; }
+.result-stats { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--df-text-secondary); }
+.result-stats b { margin-left: 1px; font-family: var(--df-mono); font-weight: 600; color: var(--df-text); }
+.result-note { margin: 0; font-size: 11px; line-height: 1.55; color: var(--df-text-secondary); }
+
+/* ---------- L2 / L3 分区 ---------- */
+.setup-section { padding-top: 14px; margin-top: 14px; border-top: 1px solid #EEF2F7; }
+.section-head {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 10px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid var(--df-border);
+  margin-bottom: 8px;
 }
-.panel-title { font-size: 13.5px; font-weight: 700; color: var(--df-text); }
-.panel-note { font-size: 10.5px; color: var(--df-text-muted); font-family: var(--df-mono); }
+.section-heading { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.section-title { font-size: 12.5px; font-weight: 700; color: var(--df-text); letter-spacing: 0.01em; }
+.section-sub { font-size: 10.5px; line-height: 1.4; color: var(--df-text-muted); }
 
-.field { margin-bottom: 16px; }
-.field:last-child { margin-bottom: 4px; }
-
+.field { margin-bottom: 13px; }
+.field:last-child { margin-bottom: 2px; }
+.setup-section .field:last-child { margin-bottom: 0; }
 .field-label {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 5px;
   font-size: 12px;
   font-weight: 600;
   color: var(--df-text);
-  margin-bottom: 6px;
 }
 .field-count {
   margin-left: auto;
@@ -708,151 +1345,340 @@ function startMeeting() {
   font-weight: 500;
   color: var(--df-text-muted);
   font-family: var(--df-mono);
+  white-space: nowrap;
 }
-.field-hint {
-  margin: 6px 0 0;
-  font-size: 11.5px;
-  line-height: 1.65;
-  color: var(--df-text-muted);
-}
+.field-hint { margin: 5px 0 0; font-size: 11px; line-height: 1.6; color: var(--df-text-muted); }
 .hint-em { display: block; margin-top: 2px; color: var(--df-text-secondary); }
 
-.expand-btn {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid #BFDBFE;
-  background: var(--df-primary-soft);
-  color: #1D4ED8;
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease;
-}
-.expand-btn:hover { background: #DBEAFE; }
-.expand-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.expand-note { color: var(--df-warning); }
-
-.load-error {
-  margin-top: 6px;
-  font-size: 11.5px;
-  color: var(--df-danger);
-}
-
-/* 角色卡：一眼看清单子里每个人拿什么指标说话 */
-.role-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 8px;
-  margin-top: 10px;
-}
-.role-card {
+/* 参与角色卡片：可逐项编辑的角色工作台 */
+.participant-list { display: flex; flex-direction: column; gap: 7px; margin-top: 9px; }
+.participant-card {
   border: 1px solid var(--df-border);
   border-left: 3px solid var(--c, var(--df-border-strong));
   border-radius: 8px;
   background: var(--df-surface-subtle);
-  padding: 7px 9px;
+  padding: 7px 10px 8px;
   min-width: 0;
 }
-.role-card-head { display: flex; align-items: center; gap: 6px; }
+.participant-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; min-width: 0; }
 .role-card-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--df-text-muted)); flex: none; }
-.role-card-name { font-size: 12px; font-weight: 600; color: var(--df-text); }
-.role-card-kpi {
-  margin-top: 3px;
-  font-size: 10.5px;
-  line-height: 1.5;
-  color: var(--df-text-muted);
-  overflow: hidden;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+.participant-name-input { flex: 1 1 auto; min-width: 0; }
+.participant-role-field { margin-bottom: 6px; }
+.participant-role-field :deep(.el-textarea__inner) {
+  padding: 3px 8px;
+  color: var(--df-text-secondary);
+  background: var(--df-surface);
+  line-height: 1.45;
 }
-
-/* 自定义角色 */
-.custom-list { display: flex; flex-direction: column; gap: 10px; }
-.custom-card {
-  border: 1px solid var(--df-border);
-  border-radius: 8px;
-  padding: 10px;
-  background: var(--df-surface-subtle);
+.participant-name-input :deep(.el-input__wrapper) {
+  padding: 0 6px;
+  background: transparent;
+  box-shadow: 0 0 0 1px transparent inset;
 }
-.custom-head { display: flex; align-items: center; margin-bottom: 8px; }
-.custom-title { font-size: 12px; font-weight: 600; color: var(--df-text); }
+.participant-name-input :deep(.el-input__wrapper:hover) { background: var(--df-surface); box-shadow: 0 0 0 1px var(--df-border) inset; }
+.participant-name-input :deep(.el-input__wrapper.is-focus) { background: var(--df-surface); box-shadow: 0 0 0 1px var(--df-primary) inset; }
+.participant-name-input :deep(.el-input__inner) { font-size: 12.5px; font-weight: 700; color: var(--df-text); }
+.ai-badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid #BFDBFE;
+  border-radius: 999px;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 17px;
+}
 .custom-del {
-  margin-left: auto;
+  margin-left: 0;
+  flex: none;
   border: 0;
   background: transparent;
-  color: var(--df-danger);
-  font-size: 11px;
+  color: var(--df-text-muted);
+  font-size: 10.5px;
   cursor: pointer;
+  padding: 2px 0;
+  font-family: var(--df-font);
 }
-.custom-del:hover { text-decoration: underline; }
-.custom-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-bottom: 8px;
-}
+.custom-del:hover { color: var(--df-danger); text-decoration: underline; }
 
-/* 收敛模式卡片 */
-.radio-stack { display: flex; flex-direction: column; gap: 6px; }
-.radio-card {
+.stance-line {
   display: flex;
+  align-items: center;
   gap: 8px;
-  align-items: flex-start;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border: 1px solid #DBEAFE;
+  border-radius: 7px;
+  background: var(--df-primary-soft);
+}
+.stance-label { flex: none; font-size: 10.5px; font-weight: 600; color: #1D4ED8; white-space: nowrap; }
+.stance-line :deep(.el-input__wrapper) {
+  padding: 1px 8px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #BFDBFE inset;
+}
+.stance-line :deep(.el-input__wrapper.is-focus) { box-shadow: 0 0 0 1px var(--df-primary) inset; }
+.stance-line :deep(.el-input__inner) { font-size: 11.5px; color: #1E3A8A; }
+
+.participant-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.mini-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mini-field > span { font-size: 10.5px; color: var(--df-text-muted); line-height: 1.3; }
+.mini-field.full { grid-column: 1 / -1; }
+.mini-field :deep(.el-textarea__inner) { padding: 4px 8px; font-size: 11.5px; line-height: 1.5; }
+
+.add-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.add-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px dashed var(--df-border-strong);
+  border-radius: 7px;
+  background: var(--df-surface);
+  color: var(--df-text-secondary);
+  font-family: var(--df-font);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.add-btn:hover { border-color: var(--df-primary); color: var(--df-primary); background: var(--df-primary-soft); }
+.add-btn-quiet { background: transparent; }
+.add-hint { font-size: 10.5px; line-height: 1.5; color: var(--df-text-muted); }
+
+/* ---------- L3 核心论点 / 讨论边界 ---------- */
+.cal-field + .cal-field { margin-top: 12px; }
+.cal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.cal-head .field-label { margin-bottom: 0; }
+.cal-hint { font-size: 10.5px; line-height: 1.4; color: var(--df-text-muted); }
+.compact-list { display: flex; flex-direction: column; gap: 5px; }
+.arg-row {
+  display: grid;
+  grid-template-columns: 18px minmax(96px, 0.36fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+  padding: 4px 6px;
+  border: 1px solid #EEF2F7;
+  border-radius: 7px;
+  background: var(--df-surface-subtle);
+}
+.boundary-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: start;
+  padding: 4px 6px;
+  border: 1px solid #EEF2F7;
+  border-radius: 7px;
+  background: var(--df-surface-subtle);
+}
+.row-index {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-family: var(--df-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  flex: none;
+  margin-top: 3px;
+}
+.arg-row :deep(.el-input__wrapper),
+.boundary-row :deep(.el-input__wrapper) {
+  padding: 1px 7px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--df-border) inset;
+}
+.arg-row :deep(.el-input__inner),
+.boundary-row :deep(.el-input__inner) { font-size: 11.5px; }
+.arg-row :deep(.el-textarea),
+.boundary-row :deep(.el-textarea) { min-width: 0; }
+.arg-row :deep(.el-textarea__inner),
+.boundary-row :deep(.el-textarea__inner) {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--df-border) inset;
+  font-family: var(--df-font);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--df-text);
+}
+.arg-row :deep(.el-textarea__inner:focus),
+.boundary-row :deep(.el-textarea__inner:focus) { box-shadow: 0 0 0 1px var(--df-primary) inset; }
+.side-input { min-width: 0; }
+.row-del {
+  border: 0;
+  background: transparent;
+  color: var(--df-text-muted);
+  font-family: var(--df-font);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  padding: 2px 2px;
+  margin-top: 3px;
+}
+.row-del:hover { color: var(--df-danger); text-decoration: underline; }
+.empty-inline { margin: 6px 0 0; font-size: 11px; color: var(--df-text-muted); }
+
+/* ---------- L3 高级评估与立场设置（折叠） ---------- */
+.advanced-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid #EEF2F7; }
+.advanced-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
   border: 1px solid var(--df-border);
   border-radius: 8px;
-  padding: 8px 10px;
-  background: var(--df-surface);
+  background: var(--df-surface-subtle);
+  color: var(--df-text);
+  font-family: var(--df-font);
+  text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: border-color 0.15s ease;
 }
-.radio-card:hover { border-color: var(--df-border-strong); }
-.radio-card.checked {
+.advanced-toggle:hover { border-color: var(--df-border-strong); }
+.adv-title-wrap { flex: none; display: flex; align-items: center; gap: 6px; }
+.adv-title { font-size: 11.5px; font-weight: 600; }
+.adv-summary {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--df-text-muted);
+}
+.adv-chevron { flex: none; font-size: 14px; line-height: 1; color: var(--df-text-muted); transition: transform 0.15s ease; }
+.adv-chevron.open { transform: rotate(180deg); }
+.advanced-body { padding: 12px 2px 0; }
+.advanced-field-last { margin-bottom: 2px; }
+
+/* ---------- 右侧执行栏 ---------- */
+.col-side {
+  position: sticky;
+  top: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-self: start;
+}
+
+.launch-card {
+  padding: 13px 15px;
   border-color: #BFDBFE;
-  background: var(--df-primary-soft);
-  box-shadow: inset 0 0 0 1px #BFDBFE;
+  background: linear-gradient(180deg, #F8FBFF 0%, #FFFFFF 82%);
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.07);
 }
-.radio-card input { margin-top: 3px; accent-color: var(--df-primary); }
-.radio-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.radio-title { font-size: 12.5px; font-weight: 600; color: var(--df-text); }
-.radio-desc { font-size: 11px; line-height: 1.55; color: var(--df-text-secondary); }
-
-.field-row { margin-bottom: 16px; }
-.field.compact { margin-bottom: 0; }
-
-/* 发起 */
-.launch { display: flex; flex-direction: column; gap: 8px; }
+.launch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.launch-eyebrow { font-family: var(--df-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.05em; color: var(--df-primary); }
+.launch-tag { font-size: 10px; color: var(--df-text-muted); }
 .launch-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
-  height: 42px;
+  height: 50px;
   border: 0;
-  border-radius: var(--df-radius-sm);
-  background: var(--df-primary);
+  border-radius: 9px;
+  background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
   color: #fff;
   font-family: var(--df-font);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   cursor: pointer;
-  transition: background 0.15s ease;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.26);
+  transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
-.launch-btn:hover:not(:disabled) { background: #1D4ED8; }
-.launch-btn:disabled { background: #93C5FD; cursor: not-allowed; }
-.launch-arrow { font-family: var(--df-mono); font-weight: 400; }
-.launch-note {
-  margin: 0;
-  text-align: center;
-  font-size: 11px;
-  color: var(--df-text-muted);
+.launch-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 15px rgba(37, 99, 235, 0.32); }
+.launch-btn:active:not(:disabled) { transform: translateY(0); }
+.launch-btn:disabled { background: #93C5FD; box-shadow: none; cursor: not-allowed; }
+.launch-arrow { font-family: var(--df-mono); font-weight: 400; font-size: 16px; }
+.launch-note { margin: 7px 0 0; text-align: center; font-size: 11px; line-height: 1.5; color: var(--df-text-muted); }
+.launch-note.warning { color: var(--df-warning); }
+.launch-calib { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 7px; }
+.launch-calib-item {
+  padding: 1px 8px;
+  border: 1px solid #DBEAFE;
+  border-radius: 999px;
+  background: var(--df-primary-soft);
+  color: #1D4ED8;
+  font-size: 10px;
+  line-height: 17px;
 }
 
+.params-panel { padding: 13px 15px 14px; }
+.params-panel .panel-head { padding-bottom: 8px; margin-bottom: 11px; border-bottom: 1px solid var(--df-border); display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.panel-title { font-size: 13px; font-weight: 700; color: var(--df-text); }
+.panel-note { font-size: 10px; color: var(--df-text-muted); font-family: var(--df-mono); }
+.params-panel .field { margin-bottom: 11px; }
+.params-panel .field-label { margin-bottom: 4px; font-size: 11.5px; }
+
+.mode-list { display: flex; flex-direction: column; gap: 5px; }
+.mode-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 8px;
+  border: 1px solid var(--df-border);
+  border-radius: 7px;
+  background: var(--df-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.mode-card:hover { border-color: var(--df-border-strong); }
+.mode-card.active { border-color: #BFDBFE; background: var(--df-primary-soft); box-shadow: inset 0 0 0 1px #BFDBFE; }
+.mode-card input { margin-top: 2px; accent-color: var(--df-primary); flex: none; }
+.mode-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.mode-label { font-size: 11.5px; font-weight: 600; color: var(--df-text); line-height: 1.4; }
+.mode-desc { font-size: 10.5px; line-height: 1.45; color: var(--df-text-secondary); }
+
+.param-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px 14px; margin: 2px 0 6px; }
+.param-cell { min-width: 0; }
+.param-cell .field-label { margin-bottom: 0; }
+.param-cell :deep(.el-slider) { margin: 0 3px; }
+.param-tip { margin: 0 0 10px; font-size: 10px; line-height: 1.5; color: var(--df-text-muted); }
+.feedback-field { margin-bottom: 0 !important; }
+.feedback-field :deep(.el-radio) { margin-right: 12px; height: 24px; }
+.feedback-field :deep(.el-radio__label) { padding-left: 6px; font-size: 11.5px; }
+
+/* ---------- 响应式 ---------- */
 @media (max-width: 960px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
   .col-side { position: static; }
-  .custom-grid { grid-template-columns: 1fr; }
+  .participant-grid { grid-template-columns: 1fr; }
+  .quick-tip { display: none; }
+}
+
+@media (max-width: 720px) {
+  .setup { padding: 18px 12px 36px; }
+  .panel { padding: 13px 12px; }
+  .main-panel { padding: 12px; }
+  .page-title { font-size: 22px; }
+  .hero-note { flex-basis: 100%; margin-left: 0; }
+  .hero-actions { align-items: stretch; }
+  .hero-extra { flex-basis: 100%; min-width: 0; }
+  .expand-primary { width: 100%; height: 38px; }
+  .quick-select { flex: 1 1 120px; width: auto; min-width: 0; }
+  .arg-row { grid-template-columns: 18px minmax(70px, 0.34fr) minmax(0, 1fr) auto; }
+  .cal-head { flex-direction: column; gap: 3px; }
+  .param-grid { gap: 6px 10px; }
+  .result-main { align-items: flex-start; }
+  .launch-btn { font-size: 14px; }
 }
 </style>

@@ -301,6 +301,10 @@ class MeetingConfig:
     custom_agents: list[dict[str, Any]] = field(default_factory=list)
     # 互斥立场选项（3~5 个）。为空 = 走通用兜底档；内置议题自带专用档位。
     stance_options: list[dict[str, Any]] = field(default_factory=list)
+    # 用户微调后的核心论点与讨论边界（可空，非阻塞增强）。
+    # 由前端「论题 AI 智能补全」确认后回传，prompts 会把它注入讨论提示词。
+    key_arguments: list[dict[str, Any]] = field(default_factory=list)
+    boundaries: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -593,7 +597,8 @@ def _spec_from_dict(item: Mapping[str, Any], index: int) -> AgentSpec:
         role=role,
         persona=raw.get("persona", ""),
         mandate=raw.get("mandate", ""),
-        prior=raw.get("prior", ""),
+        # 前端微调后的角色用 stance 表达开场立场；兼容旧字段 prior。
+        prior=raw.get("stance") or raw.get("prior", ""),
         color=raw.get("color") or _next_color(index),
         # 自定义角色也要有利益锚点，否则首轮提示词里的「KPI 与红线」
         # 对这一角色是空话，立场张力无从谈起。

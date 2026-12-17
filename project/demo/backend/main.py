@@ -24,7 +24,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 BACKEND_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BACKEND_DIR.parent))
@@ -88,6 +88,9 @@ class MeetingRequest(BaseModel):
     custom_agents: list[dict[str, Any]] = Field(default_factory=list)
     # 互斥立场档位：前端可改文案后回传；为空则用议题内置档位或通用四档。
     stance_options: list[dict[str, Any]] = Field(default_factory=list)
+    # 用户微调后的核心论点与讨论边界（可选，非阻塞增强）；为空时提示词不变。
+    key_arguments: list[dict[str, Any]] = Field(default_factory=list)
+    boundaries: list[str] = Field(default_factory=list)
 
 
 class ExpandTopicRequest(BaseModel):
@@ -96,6 +99,73 @@ class ExpandTopicRequest(BaseModel):
     seed: str
     context: str = ""
     existing_agents: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class StructuredTopicExpandRequest(BaseModel):
+    """结构化论题补全请求：raw_topic 必填，且不能是纯空白。"""
+
+    raw_topic: str = Field(min_length=1)
+    extra_requirements: str = ""
+    existing_agents: list[dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("raw_topic")
+    @classmethod
+    def _raw_topic_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("原始议题不能为空")
+        return value
+
+
+class ParticipantOut(BaseModel):
+    """可映射为 AgentSpec 的参会角色（stance 对应引擎的 prior）。"""
+
+    name: str
+    role: str
+    stance: str
+    persona: str
+    mandate: str
+
+
+class KeyArgumentOut(BaseModel):
+    """核心论点/争议焦点：持方 + 论点。"""
+
+    side: str
+    point: str
+
+
+class TopicExpandResponse(BaseModel):
+    """POST /api/topic/expand 的结构化返回（同时也是模型输出的校验层）。
+
+    rejected=True 时表示输入含义不明，后端拒绝补全：允许所有结构字段为空，
+    不塞任何兜底角色/方案；rejected=False 时维持原有 3~5/2~5/3~4 的结构校验。
+    """
+
+    refined_topic: str
+    background: str = Field(max_length=100)
+    participants: list[ParticipantOut] = Field(default_factory=list)
+    key_arguments: list[KeyArgumentOut] = Field(default_factory=list)
+    boundaries: list[str] = Field(default_factory=list)
+    options: list[str] = Field(default_factory=list)
+    stance_options: list[dict[str, Any]] = Field(default_factory=list)
+    degraded: bool = False
+    degraded_reason: str = ""
+    rejected: bool = False
+    reject_reason: str = ""
+    usage: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _validate_structured_shape(self) -> "TopicExpandResponse":
+        if self.rejected:
+            return self
+        if not self.refined_topic.strip():
+            raise ValueError("refined_topic 不能为空")
+        if not 3 <= len(self.participants) <= 5:
+            raise ValueError("participants 需为 3~5 位角色")
+        if not 2 <= len(self.options) <= 5:
+            raise ValueError("options 需为 2~5 个方案")
+        if not 3 <= len(self.stance_options) <= 4:
+            raise ValueError("stance_options 需为 3~4 档立场")
+        return self
 
 
 def _config_from_request(body: MeetingRequest) -> MeetingConfig:
@@ -118,6 +188,8 @@ def _config_from_request(body: MeetingRequest) -> MeetingConfig:
         runs_dir=str(BACKEND_DIR.parent / "runs"),
         custom_agents=[dict(a) for a in body.custom_agents],
         stance_options=[dict(s) for s in body.stance_options],
+        key_arguments=[dict(a) for a in body.key_arguments],
+        boundaries=[str(b) for b in body.boundaries],
     )
     config.validate()
     agent_specs(body.agent_ids, config.custom_agents)
@@ -245,6 +317,28 @@ def expand_topic(body: ExpandTopicRequest) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/topic/expand", response_model=TopicExpandResponse)
+def topic_expand(body: StructuredTopicExpandRequest) -> TopicExpandResponse:
+    """结构化论题 AI 智能补全：产出论题/背景/角色/核心论点/边界/方案/立场档位。
+
+    与旧的 /api/topics/expand 并存（旧接口保持 100% 兼容）。模型挂了同样不抛 500：
+    expand_topic_structured 内部降级成确定性兜底并在返回里标记 degraded；
+    输入含义不明时返回 rejected=True + reject_reason（结构字段全空，HTTP 200）；
+    这里只在 raw_topic 空白（Pydantic 校验）时返回 422。
+    """
+    from meeting.topic import expand_topic_structured as _expand_structured
+
+    try:
+        result = _expand_structured(
+            body.raw_topic,
+            body.extra_requirements,
+            body.existing_agents,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return TopicExpandResponse.model_validate(result)
 
 
 @app.post("/api/meetings/stream")

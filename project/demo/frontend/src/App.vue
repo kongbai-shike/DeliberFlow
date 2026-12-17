@@ -61,7 +61,6 @@ function isActive(path) {
 <style scoped>
 .shell {
   min-height: 100vh;
-  padding-top: 56px;
 }
 
 .topbar {
@@ -123,4 +122,35 @@ function isActive(path) {
 .engine-note { font-size: 11.5px; color: var(--df-text-muted); }
 
 .main { min-height: calc(100vh - 56px); }
+
+/* 窄屏：品牌与在线状态一行，导航另起一行，避免中文导航被压成竖排 */
+@media (max-width: 760px) {
+  .topbar {
+    height: auto;
+    min-height: 56px;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding: 8px 14px;
+  }
+  .brand-name { white-space: nowrap; }
+  .brand-sub { display: none; }
+  .topbar-right { order: 1; gap: 8px; }
+  .engine-note { display: none; }
+  .nav {
+    order: 2;
+    flex: 0 0 100%;
+    height: 34px;
+    gap: 6px;
+    border-top: 1px solid var(--df-border);
+  }
+  .nav-item { height: 34px; padding: 0 8px; white-space: nowrap; }
+  .nav-item.active::after { left: 4px; right: 4px; bottom: 0; }
+}
+
+@media (max-width: 420px) {
+  .topbar { padding: 8px 12px; }
+  .brand { gap: 8px; }
+  .brand-mark { width: 26px; height: 26px; border-radius: 7px; }
+  .brand-name { font-size: 14px; }
+}
 </style>
