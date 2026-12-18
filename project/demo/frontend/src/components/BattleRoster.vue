@@ -8,13 +8,15 @@
       <span class="df-tag roster-count df-num">{{ roster.length }} 席</span>
     </header>
 
-    <div class="roster-list">
+    <div ref="listEl" class="roster-list">
       <button
         v-for="row in roster"
         :key="row.id"
         type="button"
         class="roster-item"
-        :class="{ active: row.active, spoked: row.count > 0 }"
+        :class="{ active: row.active, spoked: row.count > 0, attacking: row.id === pulseId }"
+        :data-agent-id="row.id"
+        :data-attack-seq="attackSeq"
         :style="{ '--agent-color': row.color }"
         :aria-pressed="row.active"
         :title="`${row.name}${row.role ? ' · ' + row.role : ''}`"
@@ -52,6 +54,7 @@
           </span>
           <span v-if="row.position" class="roster-position" :title="row.position">{{ row.position }}</span>
         </span>
+        <span v-if="row.id === pulseId" :key="'pulse-' + attackSeq" class="roster-strike-flash" aria-hidden="true"></span>
       </button>
     </div>
 
@@ -60,10 +63,57 @@
 </template>
 
 <script setup>
-defineProps({
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+
+const props = defineProps({
   roster: { type: Array, default: () => [] },
+  attackAgent: { type: String, default: '' },
+  attackSeq: { type: Number, default: 0 },
 })
 defineEmits(['select'])
+
+const listEl = ref(null)
+const pulseId = ref('')
+let pulseTimer = null
+
+watch(
+  () => props.attackSeq,
+  async (seq) => {
+    if (!seq || !props.attackAgent) return
+    if (pulseTimer) clearTimeout(pulseTimer)
+    pulseId.value = ''
+    await nextTick()
+    pulseId.value = props.attackAgent
+    pulseTimer = setTimeout(() => {
+      pulseId.value = ''
+      pulseTimer = null
+    }, 560)
+  },
+)
+
+function findAgentEl(agentId) {
+  const root = listEl.value
+  if (!root) return null
+  const items = root.querySelectorAll('.roster-item')
+  for (const el of items) {
+    if (el.dataset.agentId === String(agentId)) return el
+  }
+  return null
+}
+
+function getAgentRect(agentId) {
+  const el = findAgentEl(agentId)
+  return el ? el.getBoundingClientRect() : null
+}
+
+onBeforeUnmount(() => {
+  if (pulseTimer) {
+    clearTimeout(pulseTimer)
+    pulseTimer = null
+  }
+})
+
+defineExpose({ getAgentRect })
 </script>
 
 <style scoped>
@@ -104,6 +154,8 @@ defineEmits(['select'])
 
 .roster-item {
   --agent-color: var(--df-cyan);
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: flex-start;
   gap: 9px;
@@ -135,6 +187,64 @@ defineEmits(['select'])
   background: linear-gradient(135deg, rgba(56, 189, 248, 0.09), rgba(17, 25, 40, 0.85));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent-color) 35%, transparent),
     0 0 22px -8px var(--agent-color);
+}
+
+.roster-item.attacking {
+  animation: roster-lunge 460ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  border-color: var(--agent-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--agent-color) 55%, transparent),
+    0 0 30px -6px var(--agent-color);
+}
+
+@keyframes roster-lunge {
+  0% {
+    transform: translateX(0) scale(1);
+    filter: brightness(1);
+  }
+  28% {
+    transform: translateX(-5px) scale(0.985);
+    filter: brightness(1.2);
+  }
+  52% {
+    transform: translateX(8px) scale(1.035);
+    filter: brightness(1.4);
+  }
+  78% {
+    transform: translateX(-2px) scale(0.995);
+    filter: brightness(1.1);
+  }
+  100% {
+    transform: translateX(0) scale(1);
+    filter: brightness(1);
+  }
+}
+
+.roster-strike-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 26% 34%, color-mix(in srgb, var(--agent-color) 60%, transparent), transparent 58%),
+    linear-gradient(100deg, transparent 0%, color-mix(in srgb, var(--agent-color) 30%, transparent) 48%, transparent 100%);
+  mix-blend-mode: screen;
+  animation: roster-flash 520ms ease-out both;
+}
+
+@keyframes roster-flash {
+  0% {
+    opacity: 0;
+    transform: translateX(-28%);
+  }
+  26% {
+    opacity: 0.95;
+    transform: translateX(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(26%);
+  }
 }
 
 .roster-avatar {
@@ -358,6 +468,17 @@ defineEmits(['select'])
 
   .roster-position {
     -webkit-line-clamp: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .roster-item.attacking,
+  .roster-strike-flash {
+    animation: none;
+  }
+
+  .roster-strike-flash {
+    display: none;
   }
 }
 </style>

@@ -17,21 +17,39 @@
 
     <div v-else class="core-body">
       <div
+        ref="stageRef"
         class="core-stage"
-        :class="'status-' + frame.status.key"
-        :style="{ '--beam-color': frame.meta.color, '--status-color': statusColor }"
+        :class="['status-' + frame.status.key, { 'is-hit': hitActive }]"
+        :style="{ '--beam-color': fxColor, '--status-color': statusColor }"
+        :data-hit-seq="hitSeq"
       >
         <div ref="host" class="core-chart"></div>
 
-        <svg class="attack-beam" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path :key="'p' + frame.index" class="beam-path" d="M 6 24 Q 23 35 50 50" />
-          <path :key="'g' + frame.index" class="beam-glow" d="M 6 24 Q 23 35 50 50" />
-        </svg>
+        <div v-if="hitActive" :key="'burst-' + hitSeq" class="impact-burst" aria-hidden="true">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
 
-        <div :key="'burst' + frame.index" class="impact-burst" aria-hidden="true">
-          <span></span>
-          <span></span>
-          <span></span>
+        <span
+          v-if="deltaJump"
+          :key="'core-delta-' + hitSeq"
+          class="core-delta-jump"
+          :class="deltaJump.direction"
+        >{{ deltaJump.text }} <i>{{ deltaJump.arrow }}</i></span>
+
+        <div class="jump-layer" aria-hidden="true">
+          <span
+            v-for="j in jumpItems"
+            :key="j.id"
+            class="jump-label"
+            :class="j.direction === 'up' ? 'delta-heal' : 'delta-damage'"
+            :data-delta-pct="j.deltaPct"
+            :style="{ left: j.x + 'px', top: j.y + 'px' }"
+          >
+            <span class="jump-name">{{ j.name }}</span>
+            <span class="jump-value df-num">{{ j.text }} <i>{{ j.arrow }}</i></span>
+          </span>
         </div>
 
         <div class="attacker-tag" :style="{ borderColor: frame.meta.color }">
@@ -104,11 +122,31 @@ import * as echarts from 'echarts'
 const props = defineProps({
   frame: { type: Object, default: null },
   running: { type: Boolean, default: false },
+  hitSeq: { type: Number, default: 0 },
 })
 
 const host = ref(null)
+const stageRef = ref(null)
+const hitActive = ref(false)
+const jumpItems = ref([])
+const deltaJump = ref(null)
 let chart = null
 let observer = null
+let hitTimer = null
+let jumpTimer = null
+
+const SKILL_FX_COLORS = {
+  assault: '#FBBF24',
+  counter: '#FB7185',
+  merge: '#34D399',
+  pin: '#C4B5FD',
+  contract: '#38BDF8',
+}
+
+const fxColor = computed(() => {
+  const id = props.frame?.skill?.id
+  return SKILL_FX_COLORS[id] || props.frame?.meta?.color || '#38BDF8'
+})
 
 const statusColor = computed(() => {
   const key = props.frame?.status?.key
@@ -127,6 +165,114 @@ const thresholdPct = computed(() =>
   Math.round((props.frame?.threshold ?? 0.78) * 100),
 )
 
+function buildJumpItems(frame, seq) {
+  const w = host.value?.clientWidth || stageRef.value?.clientWidth || 360
+  const h = host.value?.clientHeight || stageRef.value?.clientHeight || 300
+  const cx = w / 2
+  const cy = h / 2
+  const radius = Math.min(w, h) * 0.335
+  const narrow = w < 520
+  const halfW = narrow ? 44 : 52
+  const halfH = narrow ? 15 : 17
+  // 顶部留给阵营/战损标签和核心状态跳字，避免跳字盖住它们
+  const minY = narrow ? 72 : 84
+  const maxY = Math.max(minY, h - halfH - 8)
+  const minX = halfW + 6
+  const maxX = Math.max(minX, w - halfW - 6)
+  let acc = 0
+  const raw = []
+  for (const s of frame?.shares || []) {
+    const frac = Number(s.share) || 0
+    const mid = acc + frac / 2
+    acc += frac
+    if (s.direction !== 'up' && s.direction !== 'down') continue
+    const theta = ((90 - mid * 360) * Math.PI) / 180
+    raw.push({
+      id: `${seq}-${s.index ?? raw.length}`,
+      name: s.option,
+      text: s.deltaText,
+      arrow: s.arrow,
+      direction: s.direction,
+      deltaPct: s.deltaPct,
+      x: Math.min(maxX, Math.max(minX, cx + Math.cos(theta) * radius)),
+      y: Math.min(maxY, Math.max(minY, cy - Math.sin(theta) * radius)),
+    })
+  }
+  raw.sort((a, b) => a.y - b.y)
+  const count = raw.length
+  const gapX = narrow ? (count >= 5 ? 98 : 104) : (count >= 5 ? 112 : 122)
+  const gapY = narrow ? (count >= 5 ? 35 : 40) : (count >= 5 ? 42 : 46)
+  const placed = []
+  for (const item of raw) {
+    const baseX = item.x
+    const baseY = item.y
+    let pick = null
+    // 以极坐标为起点做环形搜索：先下方/上方平移，再左右错列，直到找到不与已放标签重叠的位置
+    for (let ring = 0; ring <= 12 && !pick; ring += 1) {
+      for (let dyStep = -ring; dyStep <= ring; dyStep += 1) {
+        for (let dxStep = -ring; dxStep <= ring; dxStep += 1) {
+          if (Math.max(Math.abs(dxStep), Math.abs(dyStep)) !== ring) continue
+          const x = baseX + dxStep * gapX
+          const y = baseY + dyStep * gapY
+          if (x < minX || x > maxX || y < minY || y > maxY) continue
+          const hit = placed.some(
+            (p) => Math.abs(p.x - x) < gapX && Math.abs(p.y - y) < gapY,
+          )
+          if (hit) continue
+          const score = Math.abs(dyStep) * 3 + Math.abs(dxStep)
+          if (!pick || score < pick.score) pick = { x, y, score }
+        }
+      }
+    }
+    const useX = pick ? pick.x : baseX
+    const useY = pick ? pick.y : baseY
+    item.x = Math.round(useX)
+    item.y = Math.round(useY)
+    placed.push(item)
+  }
+  return raw
+}
+
+async function triggerHit(seq) {
+  if (!props.frame) return
+  if (hitTimer) clearTimeout(hitTimer)
+  if (jumpTimer) clearTimeout(jumpTimer)
+  hitActive.value = false
+  jumpItems.value = []
+  deltaJump.value = null
+  await nextTick()
+  if (seq !== props.hitSeq) return
+  hitActive.value = true
+  jumpItems.value = buildJumpItems(props.frame, seq)
+  const impact = props.frame.impact
+  deltaJump.value =
+    impact && impact.direction !== 'flat'
+      ? { text: impact.text, arrow: impact.arrow, direction: impact.direction }
+      : null
+  hitTimer = setTimeout(() => {
+    hitActive.value = false
+    hitTimer = null
+  }, 940)
+  jumpTimer = setTimeout(() => {
+    jumpItems.value = []
+    deltaJump.value = null
+    jumpTimer = null
+  }, 1280)
+}
+
+watch(
+  () => props.hitSeq,
+  (seq) => {
+    if (!seq) return
+    triggerHit(seq)
+  },
+  { flush: 'post' },
+)
+
+function getStageRect() {
+  return stageRef.value ? stageRef.value.getBoundingClientRect() : null
+}
+
 function pct(value) {
   return value == null || !Number.isFinite(Number(value))
     ? '—'
@@ -143,7 +289,7 @@ function buildOption(frame) {
   return {
     animation: true,
     animationDuration: 520,
-    animationDurationUpdate: 380,
+    animationDurationUpdate: 680,
     animationEasingUpdate: 'cubicOut',
     backgroundColor: 'transparent',
     tooltip: {
@@ -266,6 +412,14 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  if (hitTimer) {
+    clearTimeout(hitTimer)
+    hitTimer = null
+  }
+  if (jumpTimer) {
+    clearTimeout(jumpTimer)
+    jumpTimer = null
+  }
   if (observer) {
     observer.disconnect()
     observer = null
@@ -275,6 +429,8 @@ onBeforeUnmount(() => {
     chart = null
   }
 })
+
+defineExpose({ getStageRect })
 </script>
 
 <style scoped>
@@ -350,6 +506,68 @@ onBeforeUnmount(() => {
   background:
     radial-gradient(circle at 50% 50%, rgba(56, 189, 248, 0.08), transparent 58%),
     linear-gradient(180deg, rgba(11, 17, 32, 0.25), rgba(7, 11, 20, 0.55));
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.core-stage.is-hit {
+  animation: core-hit 460ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes core-hit {
+  0% {
+    transform: scale(1) rotate(0deg);
+    filter: brightness(1);
+  }
+  16% {
+    transform: scale(0.955) rotate(-0.6deg);
+    filter: brightness(1.35);
+  }
+  38% {
+    transform: scale(1.028) rotate(0.5deg);
+    filter: brightness(1.16);
+  }
+  58% {
+    transform: scale(0.992) rotate(-0.25deg);
+  }
+  78% {
+    transform: scale(1.008) rotate(0.1deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: brightness(1);
+  }
+}
+
+.core-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--beam-color) 48%, transparent) 0%,
+    color-mix(in srgb, var(--beam-color) 18%, transparent) 34%,
+    transparent 62%
+  );
+}
+
+.core-stage.is-hit::after {
+  animation: core-flash 560ms ease-out;
+}
+
+@keyframes core-flash {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
 }
 
 .core-chart {
@@ -357,44 +575,6 @@ onBeforeUnmount(() => {
   z-index: 1;
   width: 100%;
   height: 100%;
-}
-
-.attack-beam {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.beam-path,
-.beam-glow {
-  fill: none;
-  vector-effect: non-scaling-stroke;
-}
-
-.beam-glow {
-  stroke: var(--beam-color);
-  stroke-width: 8;
-  stroke-linecap: round;
-  opacity: 0.16;
-  filter: blur(4px);
-}
-
-.beam-path {
-  stroke: var(--beam-color);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-dasharray: 5 5;
-  filter: drop-shadow(0 0 4px var(--beam-color));
-  animation: beam-flow 0.8s linear infinite;
-}
-
-@keyframes beam-flow {
-  to {
-    stroke-dashoffset: -20;
-  }
 }
 
 .impact-burst {
@@ -414,27 +594,30 @@ onBeforeUnmount(() => {
   width: 96px;
   height: 96px;
   margin: -48px 0 0 -48px;
-  border: 1px solid var(--beam-color);
+  border: 2px solid var(--beam-color);
   border-radius: 50%;
   opacity: 0;
-  animation: impact-ring 1.15s ease-out infinite;
+  animation: impact-ring 780ms ease-out both;
 }
 
 .impact-burst span:nth-child(2) {
-  animation-delay: 0.32s;
+  animation-delay: 0.09s;
 }
 
 .impact-burst span:nth-child(3) {
-  animation-delay: 0.64s;
+  animation-delay: 0.18s;
 }
 
 @keyframes impact-ring {
   0% {
-    transform: scale(0.35);
-    opacity: 0.7;
+    transform: scale(0.32);
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.32;
   }
   100% {
-    transform: scale(1.65);
+    transform: scale(2.1);
     opacity: 0;
   }
 }
@@ -626,6 +809,196 @@ onBeforeUnmount(() => {
   border-right: 1px solid rgba(226, 232, 240, 0.75);
   transform: translateY(-97px);
   opacity: 0.85;
+}
+
+.core-delta-jump {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  z-index: 6;
+  pointer-events: none;
+  font-family: var(--df-mono, ui-monospace, monospace);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  animation: core-delta-float 1.15s ease-out both;
+}
+
+.core-delta-jump i {
+  font-style: normal;
+  font-size: 12px;
+}
+
+.core-delta-jump.up {
+  color: #4ADE80;
+  text-shadow:
+    0 1px 0 #052e1f,
+    1px 0 0 #052e1f,
+    -1px 0 0 #052e1f,
+    0 -1px 0 #052e1f,
+    0 0 14px rgba(74, 222, 128, 0.85);
+}
+
+.core-delta-jump.down {
+  color: #FF4D6D;
+  text-shadow:
+    0 1px 0 #2b0b12,
+    1px 0 0 #2b0b12,
+    -1px 0 0 #2b0b12,
+    0 -1px 0 #2b0b12,
+    0 0 14px rgba(255, 77, 109, 0.85);
+}
+
+@keyframes core-delta-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 20%) scale(0.6);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.22);
+  }
+  32% {
+    transform: translate(-50%, 0) scale(1);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -45%) scale(0.96);
+  }
+}
+
+.jump-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.jump-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  transform-origin: 50% 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation-duration: 1.2s;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+  animation-fill-mode: both;
+}
+
+.jump-label.delta-heal {
+  animation-name: jump-heal;
+}
+
+.jump-label.delta-damage {
+  animation-name: jump-damage;
+}
+
+.jump-name {
+  max-width: 100px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(5, 10, 18, 0.74);
+  color: #CBD5E1;
+  font-size: 9.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.jump-value {
+  font-size: 19px;
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.jump-value i {
+  font-style: normal;
+  margin-left: 1px;
+  font-size: 13px;
+}
+
+.delta-heal .jump-value {
+  color: #4ADE80;
+  text-shadow:
+    0 1px 0 #052e1f,
+    1px 0 0 #052e1f,
+    -1px 0 0 #052e1f,
+    0 -1px 0 #052e1f,
+    0 0 14px rgba(74, 222, 128, 0.85);
+}
+
+.delta-damage .jump-value {
+  color: #FF4D6D;
+  text-shadow:
+    0 1px 0 #2b0b12,
+    1px 0 0 #2b0b12,
+    -1px 0 0 #2b0b12,
+    0 -1px 0 #2b0b12,
+    0 0 14px rgba(255, 77, 109, 0.85);
+}
+
+@keyframes jump-heal {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -44%) scale(0.55);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+  24% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -58%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -76%) scale(0.96);
+  }
+}
+
+@keyframes jump-damage {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -44%) scale(0.5) rotate(-2deg);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12) rotate(1.5deg);
+  }
+  20% {
+    transform: translate(-49%, -50%) scale(1.02) rotate(-1.5deg);
+  }
+  26% {
+    transform: translate(-51%, -50%) scale(1.02) rotate(1deg);
+  }
+  34% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translate(-50%, -58%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -76%) scale(0.94);
+  }
 }
 
 .core-headline {
@@ -843,7 +1216,7 @@ onBeforeUnmount(() => {
   .attacker-tag {
     left: 6px;
     top: 6px;
-    max-width: calc(58% - 10px);
+    max-width: calc(50% - 46px);
     padding: 3px 7px;
   }
 
@@ -873,6 +1246,48 @@ onBeforeUnmount(() => {
 
   .core-submetrics {
     gap: 3px 9px;
+  }
+
+  .jump-name {
+    max-width: 84px;
+    font-size: 9px;
+  }
+
+  .jump-value {
+    font-size: 16px;
+  }
+
+  .jump-value i {
+    font-size: 11px;
+  }
+
+  .core-delta-jump {
+    top: 5px;
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .core-stage.is-hit,
+  .core-stage.is-hit::after,
+  .impact-burst span {
+    animation: none;
+  }
+
+  .impact-burst {
+    display: none;
+  }
+
+  .jump-label {
+    animation: none !important;
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+
+  .core-delta-jump {
+    animation: none !important;
+    opacity: 1;
+    transform: translate(-50%, -50%);
   }
 }
 </style>

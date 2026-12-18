@@ -72,15 +72,117 @@
       </div>
     </div>
 
-    <div v-if="frames.length" class="arena-grid">
-      <BattleRoster :roster="roster" @select="focusAgent" />
-      <ConsensusCore :frame="activeFrame" :running="running" />
+    <div v-if="frames.length" ref="gridEl" class="arena-grid">
+      <BattleRoster
+        ref="rosterRef"
+        :roster="roster"
+        :attack-agent="fx ? fx.agentId : ''"
+        :attack-seq="fx ? fx.seq : 0"
+        @select="focusAgent"
+      />
+      <ConsensusCore ref="coreRef" :frame="coreFrame" :running="running" :hit-seq="hitSeq" />
       <StrikeDetail
         :frame="activeFrame"
         :frames="frames"
         @select-strike="selectIndex"
         @jump-speech="$emit('jump-speech', $event)"
       />
+
+      <div class="arena-fx-layer" :data-fx-seq="fx ? fx.seq : ''" aria-hidden="true">
+        <template v-if="fx">
+          <svg
+            class="fx-trail-svg"
+            :viewBox="`0 0 ${fx.width} ${fx.height}`"
+            preserveAspectRatio="none"
+          >
+            <defs>
+              <linearGradient
+                :id="fx.gradientId"
+                gradientUnits="userSpaceOnUse"
+                :x1="fx.from.x"
+                :y1="fx.from.y"
+                :x2="fx.to.x"
+                :y2="fx.to.y"
+              >
+                <stop offset="0%" :stop-color="fx.palette.accent" stop-opacity="0.12" />
+                <stop offset="55%" :stop-color="fx.palette.color" stop-opacity="0.9" />
+                <stop offset="100%" :stop-color="fx.palette.color" stop-opacity="1" />
+              </linearGradient>
+              <filter :id="fx.glowId" x="-60%" y="-120%" width="220%" height="340%">
+                <feGaussianBlur stdDeviation="4" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+              <linearGradient :id="fx.bladeGradientId" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" :stop-color="fx.palette.accent" stop-opacity="0.4" />
+                <stop offset="45%" :stop-color="fx.palette.color" />
+                <stop offset="100%" stop-color="#ffffff" />
+              </linearGradient>
+            </defs>
+            <path class="fx-trail-glow" :d="fx.pathD" :stroke="fx.palette.glow" pathLength="1" />
+            <path
+              class="fx-trail"
+              :d="fx.pathD"
+              :stroke="'url(#' + fx.gradientId + ')'"
+              pathLength="1"
+            />
+            <circle
+              class="fx-origin-spark"
+              :cx="fx.from.x"
+              :cy="fx.from.y"
+              r="3"
+              :fill="fx.palette.color"
+            />
+          </svg>
+
+          <div
+            ref="weaponEl"
+            class="fx-weapon fx-projectile"
+            :class="'fx-' + fx.variant"
+            :style="{
+              '--fx-color': fx.palette.color,
+              '--fx-glow': fx.palette.glow,
+              '--fx-accent': fx.palette.accent,
+            }"
+            :data-fx-seq="fx.seq"
+          >
+            <svg class="fx-blade-svg" viewBox="0 0 96 60" width="96" height="60" aria-hidden="true">
+              <path
+                class="fx-blade-aura"
+                d="M 8 30 Q 38 4 92 30 Q 42 26 8 30 Z"
+                :fill="fx.palette.glow"
+                :filter="'url(#' + fx.glowId + ')'"
+                opacity="0.55"
+              />
+              <path
+                class="fx-blade"
+                d="M 6 30 C 28 10, 58 9, 92 30 C 60 24, 34 24, 6 30 Z"
+                :fill="'url(#' + fx.bladeGradientId + ')'"
+              />
+              <path
+                class="fx-blade-edge"
+                d="M 16 29 C 36 18, 58 17, 84 28"
+                fill="none"
+                stroke="#ffffff"
+                stroke-opacity="0.8"
+                stroke-width="1.4"
+                stroke-linecap="round"
+              />
+              <circle class="fx-blade-core" cx="10" cy="30" r="4" :fill="fx.palette.accent" />
+            </svg>
+            <span class="fx-glyph" :style="{ color: fx.palette.color }">{{ fx.glyph }}</span>
+          </div>
+
+          <div
+            ref="bulletLabelEl"
+            class="fx-bullet-label"
+            :style="{ '--fx-color': fx.palette.color, '--fx-glow': fx.palette.glow }"
+            :data-fx-seq="fx.seq"
+          >{{ fx.label }}</div>
+        </template>
+      </div>
     </div>
 
     <div v-else class="arena-wait df-card">
@@ -94,7 +196,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BattleRoster from './BattleRoster.vue'
 import ConsensusCore from './ConsensusCore.vue'
 import StrikeDetail from './StrikeDetail.vue'
@@ -137,6 +239,298 @@ const activeFrame = computed(() => {
 
 const progressPct = computed(() => (total.value ? ((activeIndex.value + 1) / total.value) * 100 : 0))
 
+const FLIGHT_MS = 420
+const PLAY_INTERVAL_MS = 2000
+const FX_PALETTES = {
+  assault: { color: '#FBBF24', glow: '#F59E0B', accent: '#FDE68A' },
+  counter: { color: '#FB7185', glow: '#E11D48', accent: '#FECDD3' },
+  merge: { color: '#34D399', glow: '#10B981', accent: '#A7F3D0' },
+  pin: { color: '#C4B5FD', glow: '#A855F7', accent: '#FCD34D' },
+  contract: { color: '#38BDF8', glow: '#22D3EE', accent: '#BAE6FD' },
+}
+
+const coreFrame = ref(activeFrame.value)
+const hitSeq = ref(0)
+const gridEl = ref(null)
+const rosterRef = ref(null)
+const coreRef = ref(null)
+const weaponEl = ref(null)
+const bulletLabelEl = ref(null)
+const fx = ref(null)
+let fxSeq = 0
+let fxReady = false
+let fxTimers = []
+let fxAnimations = []
+
+function clampNum(value, min, max) {
+  return Math.min(max, Math.max(min, value))
+}
+
+function shortenText(text, max) {
+  const s = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return s.length > max ? `${s.slice(0, max)}…` : s
+}
+
+function fxPalette(frame) {
+  return FX_PALETTES[frame?.skill?.id] || FX_PALETTES.assault
+}
+
+function buildFxLabel(frame) {
+  const name = frame?.meta?.name || '参战者'
+  const raw =
+    frame?.turn?.position || frame?.turn?.top_stance_label || frame?.turn?.proposal || ''
+  const stance = shortenText(raw, 12) || frame?.skill?.label || '出招'
+  return `${name} ·「${stance}」`
+}
+
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
+}
+
+function clearFxTimers() {
+  for (const id of fxTimers) clearTimeout(id)
+  fxTimers = []
+}
+
+function cancelFxAnimations() {
+  for (const anim of fxAnimations) {
+    try {
+      anim.cancel()
+    } catch {
+      /* ignore */
+    }
+  }
+  fxAnimations = []
+}
+
+function measureFx(frame) {
+  const gridRect = gridEl.value?.getBoundingClientRect()
+  const hasGrid = Boolean(gridRect && gridRect.width > 0 && gridRect.height > 0)
+  const width = Math.max(1, Math.round(hasGrid ? gridRect.width : 960))
+  const height = Math.max(1, Math.round(hasGrid ? gridRect.height : 560))
+  const narrow = width <= 900
+  const rosterRect = rosterRef.value?.getAgentRect?.(frame.agent)
+  let from
+  if (hasGrid && rosterRect && rosterRect.width > 0 && rosterRect.height > 0) {
+    from = {
+      x: clampNum(rosterRect.left - gridRect.left + rosterRect.width * 0.55, 8, width - 8),
+      y: clampNum(rosterRect.top - gridRect.top + rosterRect.height * 0.5, 8, height - 8),
+    }
+  } else {
+    const seat = Math.max(
+      0,
+      model.value.agentList.findIndex((item) => item.id === frame.agent),
+    )
+    if (narrow) {
+      from = {
+        x: width * 0.5,
+        y: Math.min(height * 0.14, 48 + seat * 10),
+      }
+    } else {
+      from = {
+        x: Math.min(120, width * 0.13),
+        y: clampNum(80 + seat * 86, 16, height - 30),
+      }
+    }
+  }
+  const stageRect = coreRef.value?.getStageRect?.()
+  let to
+  if (hasGrid && stageRect && stageRect.width > 0 && stageRect.height > 0) {
+    to = {
+      x: stageRect.left - gridRect.left + stageRect.width / 2,
+      y: stageRect.top - gridRect.top + stageRect.height / 2,
+    }
+  } else if (narrow) {
+    to = { x: width * 0.5, y: height * 0.56 }
+  } else {
+    to = { x: width * 0.5, y: height * 0.48 }
+  }
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  const len = Math.hypot(dx, dy) || 1
+  let nx = -dy / len
+  let ny = dx / len
+  if (ny > 0) {
+    nx = -nx
+    ny = -ny
+  }
+  const bend = narrow ? 26 : Math.min(96, Math.max(42, len * 0.16))
+  const ctrl = {
+    x: (from.x + to.x) / 2 + nx * bend,
+    y: (from.y + to.y) / 2 + ny * bend,
+  }
+  const pathD = `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} Q ${ctrl.x.toFixed(1)} ${ctrl.y.toFixed(1)} ${to.x.toFixed(1)} ${to.y.toFixed(1)}`
+  const palette = fxPalette(frame)
+  return {
+    width,
+    height,
+    narrow,
+    from,
+    to,
+    ctrl,
+    pathD,
+    palette,
+    variant: frame.skill?.id || 'assault',
+    glyph: frame.skill?.glyph || '✦',
+    label: buildFxLabel(frame),
+    gradientId: `fx-trail-grad-${fxSeq}`,
+    bladeGradientId: `fx-blade-grad-${fxSeq}`,
+    glowId: `fx-glow-${fxSeq}`,
+  }
+}
+
+function quadPoint(state, t) {
+  const mt = 1 - t
+  return {
+    x: mt * mt * state.from.x + 2 * mt * t * state.ctrl.x + t * t * state.to.x,
+    y: mt * mt * state.from.y + 2 * mt * t * state.ctrl.y + t * t * state.to.y,
+  }
+}
+
+function quadTangent(state, t) {
+  const mt = 1 - t
+  return {
+    x: 2 * mt * (state.ctrl.x - state.from.x) + 2 * t * (state.to.x - state.ctrl.x),
+    y: 2 * mt * (state.ctrl.y - state.from.y) + 2 * t * (state.to.y - state.ctrl.y),
+  }
+}
+
+function buildFlightKeyframes(state, count = 24) {
+  const frames = []
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1)
+    const p = quadPoint(state, t)
+    const tan = quadTangent(state, t)
+    const angle = (Math.atan2(tan.y, tan.x) * 180) / Math.PI
+    const scale = 0.72 + 0.36 * Math.min(1, t * 4)
+    const opacity = t < 0.12 ? t / 0.12 : t > 0.9 ? Math.max(0.35, (1 - t) / 0.1) : 1
+    frames.push({
+      transform: `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) rotate(${angle.toFixed(1)}deg) scale(${scale.toFixed(3)})`,
+      opacity: Number(opacity.toFixed(2)),
+      offset: t,
+    })
+  }
+  return frames
+}
+
+function buildLabelKeyframes(state, count = 20) {
+  const frames = []
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1)
+    const p = quadPoint(state, t)
+    const lift = 34 + Math.sin(t * Math.PI) * 10
+    const opacity = t < 0.1 ? t / 0.1 : t > 0.88 ? Math.max(0, (1 - t) / 0.12) : 1
+    frames.push({
+      transform: `translate3d(${p.x.toFixed(1)}px, ${(p.y - lift).toFixed(1)}px, 0) translate(-50%, -50%)`,
+      opacity: Number(opacity.toFixed(2)),
+      offset: t,
+    })
+  }
+  return frames
+}
+
+function runFlight(state) {
+  const reduced = prefersReducedMotion()
+  const duration = reduced ? 80 : FLIGHT_MS
+  const weapon = weaponEl.value
+  const label = bulletLabelEl.value
+  if (reduced) {
+    if (weapon) {
+      weapon.style.opacity = '1'
+      weapon.style.transform = `translate3d(${state.to.x.toFixed(1)}px, ${state.to.y.toFixed(1)}px, 0)`
+    }
+    if (label) {
+      label.style.opacity = '1'
+      label.style.transform = `translate3d(${state.to.x.toFixed(1)}px, ${(state.to.y - 34).toFixed(1)}px, 0) translate(-50%, -50%)`
+    }
+    return duration
+  }
+  if (weapon && typeof weapon.animate === 'function') {
+    const anim = weapon.animate(buildFlightKeyframes(state), {
+      duration,
+      easing: 'cubic-bezier(0.28, 0.08, 0.22, 1)',
+      fill: 'forwards',
+    })
+    fxAnimations.push(anim)
+  } else if (weapon) {
+    weapon.style.opacity = '1'
+    weapon.style.transform = `translate3d(${state.to.x.toFixed(1)}px, ${state.to.y.toFixed(1)}px, 0)`
+  }
+  if (label && typeof label.animate === 'function') {
+    const anim = label.animate(buildLabelKeyframes(state), {
+      duration,
+      easing: 'cubic-bezier(0.28, 0.08, 0.22, 1)',
+      fill: 'forwards',
+    })
+    fxAnimations.push(anim)
+  } else if (label) {
+    label.style.opacity = '1'
+    label.style.transform = `translate3d(${state.to.x.toFixed(1)}px, ${(state.to.y - 34).toFixed(1)}px, 0) translate(-50%, -50%)`
+  }
+  return duration
+}
+
+async function launchFx(frame) {
+  const seq = ++fxSeq
+  clearFxTimers()
+  cancelFxAnimations()
+  fx.value = null
+  if (!frame) return
+  if (!coreFrame.value) coreFrame.value = frame
+  await nextTick()
+  if (seq !== fxSeq || !fxReady) return
+  const state = measureFx(frame)
+  fx.value = {
+    seq,
+    agentId: frame.agent,
+    turnKey: frame.key,
+    ...state,
+  }
+  await nextTick()
+  if (seq !== fxSeq) return
+  const flightMs = runFlight(fx.value)
+  fxTimers.push(
+    setTimeout(() => {
+      if (seq !== fxSeq) return
+      coreFrame.value = frame
+      hitSeq.value += 1
+    }, flightMs),
+  )
+  fxTimers.push(
+    setTimeout(() => {
+      if (seq !== fxSeq) return
+      cancelFxAnimations()
+      fx.value = null
+    }, flightMs + 900),
+  )
+}
+
+const activeFrameKey = computed(() =>
+  activeFrame.value ? `${activeFrame.value.key}#${total.value}` : '',
+)
+
+watch(
+  activeFrameKey,
+  (key) => {
+    if (!fxReady) return
+    if (!key) {
+      clearFxTimers()
+      cancelFxAnimations()
+      fx.value = null
+      coreFrame.value = null
+      return
+    }
+    if (activeFrame.value) launchFx(activeFrame.value)
+  },
+  { flush: 'post' },
+)
+
 function stopPlay() {
   if (playTimer) {
     clearInterval(playTimer)
@@ -166,7 +560,7 @@ function togglePlay() {
       return
     }
     activeIndex.value += 1
-  }, 1000)
+  }, PLAY_INTERVAL_MS)
 }
 
 function focusSpeech(speechId) {
@@ -294,12 +688,19 @@ watch(activeFrame, (frame) => {
   emit('active-change', frame)
 })
 
-onMounted(() => {
+onMounted(async () => {
   if (props.running) activeIndex.value = Math.max(0, total.value - 1)
+  await nextTick()
+  coreFrame.value = activeFrame.value
+  fxReady = true
   emit('active-change', activeFrame.value)
 })
 
-onBeforeUnmount(stopPlay)
+onBeforeUnmount(() => {
+  stopPlay()
+  clearFxTimers()
+  cancelFxAnimations()
+})
 
 defineExpose({ focusSpeech, goLatest, selectIndex, togglePlay })
 </script>
@@ -572,11 +973,162 @@ defineExpose({ focusSpeech, goLatest, selectIndex, togglePlay })
 }
 
 .arena-grid {
+  position: relative;
   display: grid;
   grid-template-columns: 238px minmax(0, 1fr) 318px;
   align-items: stretch;
   gap: 12px;
   min-width: 0;
+}
+
+.arena-fx-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+.fx-trail-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.fx-trail-glow,
+.fx-trail {
+  fill: none;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: fx-trail-sweep 1000ms ease-out both;
+}
+
+.fx-trail-glow {
+  stroke-width: 14;
+  opacity: 0.34;
+  filter: blur(4px);
+}
+
+.fx-trail {
+  stroke-width: 3.2;
+  filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.35));
+}
+
+@keyframes fx-trail-sweep {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0.95;
+  }
+  40% {
+    stroke-dashoffset: 0;
+    opacity: 0.95;
+  }
+  70% {
+    stroke-dashoffset: 0;
+    opacity: 0.6;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.fx-origin-spark {
+  animation: fx-origin-spark 480ms ease-out both;
+}
+
+@keyframes fx-origin-spark {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.fx-weapon {
+  position: absolute;
+  left: -48px;
+  top: -30px;
+  width: 96px;
+  height: 60px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: 50% 50%;
+  filter: drop-shadow(0 0 11px var(--fx-glow));
+}
+
+.fx-weapon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.fx-weapon.fx-assault .fx-blade-svg {
+  transform: scale(1.02, 0.96);
+}
+
+.fx-weapon.fx-counter .fx-blade-svg {
+  transform: scale(1.05, 1.16);
+}
+
+.fx-weapon.fx-merge .fx-blade-svg {
+  transform: scale(0.92, 1.04);
+}
+
+.fx-weapon.fx-pin .fx-blade-svg {
+  transform: rotate(-4deg);
+}
+
+.fx-weapon.fx-contract .fx-blade-svg {
+  transform: scale(1.04);
+}
+
+.fx-glyph {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 800;
+  text-shadow: 0 0 10px var(--fx-glow);
+  opacity: 0.9;
+}
+
+.fx-bullet-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: 190px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--fx-color) 78%, #ffffff);
+  border-radius: 999px;
+  background: rgba(6, 10, 20, 0.86);
+  color: #F8FAFC;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  box-shadow:
+    0 0 20px -5px var(--fx-glow),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
 }
 
 .arena-wait {
@@ -629,6 +1181,10 @@ defineExpose({ focusSpeech, goLatest, selectIndex, togglePlay })
   .arena-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
+  }
+
+  .fx-bullet-label {
+    max-width: 168px;
   }
 }
 
@@ -714,6 +1270,25 @@ defineExpose({ focusSpeech, goLatest, selectIndex, togglePlay })
   .stepper-kicker {
     font-size: 8.5px;
     letter-spacing: 0.16em;
+  }
+
+  .arena-fx-layer {
+    border-radius: 10px;
+  }
+
+  .fx-bullet-label {
+    max-width: 148px;
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-trail-glow,
+  .fx-trail,
+  .fx-origin-spark {
+    animation: none;
+    opacity: 0;
   }
 }
 </style>
