@@ -20,10 +20,48 @@
         ref="stageRef"
         class="core-stage"
         :class="['status-' + frame.status.key, { 'is-hit': hitActive }]"
-        :style="{ '--beam-color': fxColor, '--status-color': statusColor }"
+        :style="{
+          '--beam-color': fxColor,
+          '--status-color': statusColor,
+          '--hero-color': hero?.color || fxColor,
+        }"
         :data-hit-seq="hitSeq"
       >
-        <div ref="host" class="core-chart"></div>
+        <div class="orb-aura" aria-hidden="true"></div>
+        <div class="orb-pedestal" aria-hidden="true">
+          <span class="pedestal-shadow"></span>
+          <span class="pedestal-ticks"></span>
+          <span class="pedestal-ring"></span>
+        </div>
+
+        <div class="orb-rings" aria-hidden="true">
+          <span class="orb-ring ring-a"></span>
+          <span class="orb-ring ring-b"></span>
+        </div>
+
+        <div class="orb-shell" :class="{ 'is-hit': hitActive }">
+          <span class="orb-glow" aria-hidden="true"></span>
+          <div ref="host" class="core-chart"></div>
+          <svg class="orb-facets" viewBox="0 0 200 200" aria-hidden="true">
+            <path d="M100 8 L152 32 L184 82 L176 140 L136 178 L84 188 L36 154 L16 98 L34 44 Z" />
+            <path d="M100 8 L100 100 M152 32 L100 100 M184 82 L100 100 M176 140 L100 100 M136 178 L100 100 M84 188 L100 100 M36 154 L100 100 M16 98 L100 100 M34 44 L100 100" />
+            <path d="M34 44 L100 8 L152 32 M16 98 L84 188 L136 178 M184 82 L176 140 L84 188" />
+            <circle cx="100" cy="100" r="66" />
+            <circle cx="100" cy="100" r="42" />
+          </svg>
+          <span class="orb-mask specular" aria-hidden="true"></span>
+          <span class="orb-mask fresnel" aria-hidden="true"></span>
+          <span class="orb-mask shade" aria-hidden="true"></span>
+          <span class="orb-sheen" aria-hidden="true"></span>
+          <span class="orb-glint glint-a" aria-hidden="true"></span>
+          <span class="orb-glint glint-b" aria-hidden="true"></span>
+
+          <div class="core-center" aria-live="polite">
+            <span class="core-center-label">综合共识</span>
+            <strong class="core-center-value df-num">{{ combinedPct }}<small>%</small></strong>
+            <span class="core-center-sub">阈值 {{ thresholdPct }}% · {{ frame.status.label }}</span>
+          </div>
+        </div>
 
         <div v-if="hitActive" :key="'burst-' + hitSeq" class="impact-burst" aria-hidden="true">
           <span></span>
@@ -52,10 +90,15 @@
           </span>
         </div>
 
-        <div class="attacker-tag" :style="{ borderColor: frame.meta.color }">
-          <span class="tag-dot" :style="{ background: frame.meta.color }"></span>
-          <span class="tag-name">{{ frame.meta.name }}</span>
-          <span class="tag-skill" :class="'tone-' + frame.skill.tone">
+        <div class="attacker-tag" :style="{ borderColor: attackerColor }">
+          <span class="tag-who">
+            <span class="tag-dot" :style="{ background: attackerColor }"></span>
+            <span class="tag-name">{{ attackerName }}</span>
+          </span>
+          <span v-if="hero" class="tag-skill hero-skill-tag">
+            {{ hero.glyph }} {{ hero.skillName }}
+          </span>
+          <span v-else class="tag-skill" :class="'tone-' + frame.skill.tone">
             {{ frame.skill.glyph }} {{ frame.skill.label }}
           </span>
         </div>
@@ -64,12 +107,6 @@
           <span class="impact-kicker">击中核心</span>
           <b class="df-num">{{ frame.impact.text }}</b>
           <i class="impact-arrow">{{ frame.impact.arrow }}</i>
-        </div>
-
-        <div class="core-center" aria-live="polite">
-          <span class="core-center-label">综合共识</span>
-          <strong class="core-center-value df-num">{{ combinedPct }}<small>%</small></strong>
-          <span class="core-center-sub">阈值 {{ thresholdPct }}% · {{ frame.status.label }}</span>
         </div>
       </div>
 
@@ -123,6 +160,8 @@ const props = defineProps({
   frame: { type: Object, default: null },
   running: { type: Boolean, default: false },
   hitSeq: { type: Number, default: 0 },
+  hero: { type: Object, default: null },
+  attacker: { type: Object, default: null },
 })
 
 const host = ref(null)
@@ -143,7 +182,13 @@ const SKILL_FX_COLORS = {
   contract: '#38BDF8',
 }
 
+const attackerName = computed(() => props.attacker?.name || props.frame?.meta?.name || '')
+const attackerColor = computed(
+  () => props.attacker?.color || props.frame?.meta?.color || '#E2E8F0',
+)
+
 const fxColor = computed(() => {
+  if (props.hero?.color) return props.hero.color
   const id = props.frame?.skill?.id
   return SKILL_FX_COLORS[id] || props.frame?.meta?.color || '#38BDF8'
 })
@@ -166,8 +211,8 @@ const thresholdPct = computed(() =>
 )
 
 function buildJumpItems(frame, seq) {
-  const w = host.value?.clientWidth || stageRef.value?.clientWidth || 360
-  const h = host.value?.clientHeight || stageRef.value?.clientHeight || 300
+  const w = stageRef.value?.clientWidth || host.value?.clientWidth || 360
+  const h = stageRef.value?.clientHeight || host.value?.clientHeight || 300
   const cx = w / 2
   const cy = h / 2
   const radius = Math.min(w, h) * 0.335
@@ -200,6 +245,38 @@ function buildJumpItems(frame, seq) {
   }
   raw.sort((a, b) => a.y - b.y)
   const count = raw.length
+  // 窄屏：固定 6 个环绕槽位（上二、中二、下二），彻底避开球心文字与顶部标签
+  if (narrow && count <= 5) {
+    const side = Math.max(54, Math.min(64, Math.round(w * 0.16)))
+    const topY = minY
+    const midY = Math.round(cy)
+    const bottomY = Math.max(midY + 40, h - 46)
+    const slots = [
+      { x: side, y: topY },
+      { x: w - side, y: topY },
+      { x: side, y: midY },
+      { x: w - side, y: midY },
+      { x: side, y: bottomY },
+      { x: w - side, y: bottomY },
+    ]
+    const used = new Set()
+    for (const item of raw) {
+      let best = 0
+      let bestDist = Infinity
+      for (let i = 0; i < slots.length; i += 1) {
+        if (used.has(i)) continue
+        const d = (slots[i].x - item.x) ** 2 + (slots[i].y - item.y) ** 2
+        if (d < bestDist) {
+          bestDist = d
+          best = i
+        }
+      }
+      used.add(best)
+      item.x = slots[best].x
+      item.y = slots[best].y
+    }
+    return raw
+  }
   const gapX = narrow ? (count >= 5 ? 98 : 104) : (count >= 5 ? 112 : 122)
   const gapY = narrow ? (count >= 5 ? 35 : 40) : (count >= 5 ? 42 : 46)
   const placed = []
@@ -639,6 +716,13 @@ defineExpose({ getStageRect })
   backdrop-filter: blur(6px);
   font-size: 11px;
   line-height: 1.4;
+}
+
+.tag-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .tag-dot {
@@ -1216,8 +1300,16 @@ defineExpose({ getStageRect })
   .attacker-tag {
     left: 6px;
     top: 6px;
-    max-width: calc(50% - 46px);
+    max-width: calc(42% - 8px);
     padding: 3px 7px;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 2px;
+    column-gap: 0;
+  }
+
+  .tag-who {
+    gap: 5px;
   }
 
   .impact-tag {
@@ -1262,6 +1354,7 @@ defineExpose({ getStageRect })
   }
 
   .core-delta-jump {
+    left: 58%;
     top: 5px;
     font-size: 15px;
   }
@@ -1290,4 +1383,500 @@ defineExpose({ getStageRect })
     transform: translate(-50%, -50%);
   }
 }
-</style>
+
+
+/* ===== T-018：3D 悬浮能量水晶共识球 ===== */
+.core-stage {
+  --orb-size: 236px;
+  height: 318px;
+  background:
+    radial-gradient(circle at 50% 46%, rgba(12, 74, 110, 0.34), rgba(7, 11, 20, 0.72) 58%, rgba(2, 6, 23, 0.94) 100%);
+}
+
+.core-stage::after {
+  z-index: 5;
+}
+
+.orb-aura {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 0;
+  width: 92%;
+  height: 92%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--beam-color) 26%, transparent) 0%,
+    color-mix(in srgb, var(--beam-color) 10%, transparent) 38%,
+    transparent 66%
+  );
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+.orb-pedestal {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  z-index: 1;
+  width: 262px;
+  height: 58px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.pedestal-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 86%;
+  height: 26px;
+  margin-left: -43%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 45%, rgba(2, 6, 23, 0.92), rgba(2, 6, 23, 0.42) 55%, transparent 78%);
+  filter: blur(3px);
+}
+
+.pedestal-ring {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 78%;
+  height: 23px;
+  margin-left: -39%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--beam-color) 68%, transparent);
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    color-mix(in srgb, var(--beam-color) 36%, transparent),
+    transparent 72%
+  );
+  box-shadow:
+    0 0 18px -4px var(--beam-color),
+    inset 0 0 12px -4px var(--beam-color);
+  animation: pedestal-breathe 3.4s ease-in-out infinite;
+}
+
+.pedestal-ticks {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  width: 94%;
+  height: 28px;
+  margin-left: -47%;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    color-mix(in srgb, var(--beam-color) 26%, transparent) 0deg 2deg,
+    transparent 2deg 18deg
+  );
+  opacity: 0.5;
+  filter: blur(0.4px);
+}
+
+@keyframes pedestal-breathe {
+  50% {
+    transform: scaleX(1.05);
+    opacity: 0.78;
+  }
+}
+
+.orb-rings {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.orb-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  border-top-color: color-mix(in srgb, var(--beam-color) 86%, #ffffff);
+  border-right-color: color-mix(in srgb, var(--beam-color) 36%, transparent);
+  border-bottom-color: transparent;
+  border-left-color: color-mix(in srgb, var(--beam-color) 32%, transparent);
+  box-shadow: 0 0 16px -5px var(--beam-color);
+  transform-origin: 50% 50%;
+  pointer-events: none;
+}
+
+.orb-ring.ring-a {
+  width: calc(var(--orb-size) + 76px);
+  height: calc(var(--orb-size) + 76px);
+  animation: orb-orbit-a 15s linear infinite;
+}
+
+.orb-ring.ring-b {
+  width: calc(var(--orb-size) + 42px);
+  height: calc(var(--orb-size) + 42px);
+  border-top-color: color-mix(in srgb, var(--beam-color) 45%, #ffffff);
+  border-left-color: color-mix(in srgb, var(--beam-color) 55%, transparent);
+  opacity: 0.8;
+  animation: orb-orbit-b 10.5s linear infinite reverse;
+}
+
+@keyframes orb-orbit-a {
+  from {
+    transform: translate(-50%, -50%) perspective(680px) rotateX(68deg) rotateZ(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) perspective(680px) rotateX(68deg) rotateZ(360deg);
+  }
+}
+
+@keyframes orb-orbit-b {
+  from {
+    transform: translate(-50%, -50%) perspective(680px) rotateX(70deg) rotateY(14deg) rotateZ(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) perspective(680px) rotateX(70deg) rotateY(14deg) rotateZ(360deg);
+  }
+}
+
+.orb-shell {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  width: var(--orb-size);
+  height: var(--orb-size);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--beam-color) 22%, rgba(15, 23, 42, 0.82)) 0%, rgba(7, 11, 24, 0.96) 62%, rgba(2, 6, 16, 1) 100%);
+  box-shadow:
+    0 0 54px -14px var(--beam-color),
+    0 20px 36px rgba(0, 0, 0, 0.55),
+    inset 0 0 38px rgba(2, 6, 23, 0.92);
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+.orb-shell.is-hit {
+  animation: orb-bounce 580ms cubic-bezier(0.3, 0.1, 0.25, 1);
+}
+
+@keyframes orb-bounce {
+  0% {
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+  18% {
+    transform: translate(-50%, -50%) scale(0.94) rotate(-1.6deg);
+  }
+  40% {
+    transform: translate(-50%, -50%) scale(1.065) rotate(1deg);
+  }
+  62% {
+    transform: translate(-50%, -50%) scale(0.985) rotate(-0.5deg);
+  }
+  80% {
+    transform: translate(-50%, -50%) scale(1.015) rotate(0.2deg);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+}
+
+.orb-glow {
+  position: absolute;
+  inset: -6%;
+  z-index: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    color-mix(in srgb, var(--beam-color) 28%, transparent) 0%,
+    transparent 66%
+  );
+  filter: blur(6px);
+  pointer-events: none;
+}
+
+.orb-shell .core-chart {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+.orb-facets {
+  position: absolute;
+  inset: 4%;
+  z-index: 2;
+  width: 92%;
+  height: 92%;
+  opacity: 0.34;
+  pointer-events: none;
+  animation: orb-facets-turn 36s linear infinite;
+}
+
+.orb-facets path,
+.orb-facets circle {
+  fill: none;
+  stroke: color-mix(in srgb, var(--beam-color) 58%, #E0F2FE);
+  stroke-width: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
+@keyframes orb-facets-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.orb-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.orb-mask.specular {
+  background:
+    radial-gradient(ellipse at 30% 17%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.38) 10%, transparent 30%),
+    radial-gradient(ellipse at 75% 84%, rgba(125, 211, 252, 0.2) 0%, transparent 42%);
+  mix-blend-mode: screen;
+}
+
+.orb-mask.fresnel {
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 56%,
+    color-mix(in srgb, var(--beam-color) 18%, transparent) 80%,
+    color-mix(in srgb, var(--beam-color) 46%, transparent) 100%
+  );
+  box-shadow:
+    inset 0 0 30px 5px color-mix(in srgb, var(--beam-color) 52%, transparent),
+    inset 12px 12px 26px rgba(255, 255, 255, 0.18),
+    inset -12px -14px 32px rgba(2, 6, 23, 0.62);
+}
+
+.orb-mask.shade {
+  background: radial-gradient(
+    circle at 36% 30%,
+    transparent 30%,
+    rgba(2, 6, 23, 0.22) 56%,
+    rgba(2, 6, 23, 0.66) 84%,
+    rgba(1, 4, 10, 0.92) 100%
+  );
+  box-shadow: inset -16px -24px 44px rgba(1, 4, 10, 0.78);
+}
+
+.orb-sheen {
+  position: absolute;
+  inset: 3%;
+  z-index: 4;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    transparent 0deg,
+    rgba(255, 255, 255, 0.14) 34deg,
+    transparent 92deg,
+    transparent 252deg,
+    color-mix(in srgb, var(--beam-color) 26%, transparent) 312deg,
+    transparent 360deg
+  );
+  filter: blur(1.2px);
+  opacity: 0.55;
+  pointer-events: none;
+  animation: orb-sheen-spin 20s linear infinite;
+}
+
+@keyframes orb-sheen-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.orb-glint {
+  position: absolute;
+  z-index: 5;
+  display: block;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 0 14px rgba(255, 255, 255, 0.9);
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.orb-glint.glint-a {
+  left: 25%;
+  top: 15%;
+  width: 11px;
+  height: 5px;
+  transform: rotate(-30deg);
+}
+
+.orb-glint.glint-b {
+  right: 19%;
+  bottom: 22%;
+  width: 5px;
+  height: 3px;
+  opacity: 0.55;
+}
+
+.orb-shell .core-center {
+  z-index: 6;
+  width: 128px;
+  padding: 12px 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(2, 6, 23, 0.7) 0%, rgba(2, 6, 23, 0.32) 56%, transparent 74%);
+}
+
+.orb-shell .core-center-value {
+  text-shadow:
+    0 2px 4px rgba(2, 6, 23, 0.75),
+    0 0 20px color-mix(in srgb, var(--beam-color) 62%, transparent);
+}
+
+.impact-burst {
+  z-index: 4;
+}
+
+.impact-burst span {
+  width: 118px;
+  height: 118px;
+  margin: -59px 0 0 -59px;
+  border-width: 2.5px;
+}
+
+.attacker-tag,
+.impact-tag {
+  z-index: 6;
+}
+
+.hero-skill-tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: var(--hero-color);
+  background: color-mix(in srgb, var(--hero-color) 18%, rgba(7, 11, 20, 0.4));
+  border: 1px solid color-mix(in srgb, var(--hero-color) 42%, transparent);
+}
+
+.jump-layer {
+  z-index: 7;
+}
+
+.core-delta-jump {
+  z-index: 8;
+}
+
+/* 绿色回血跳字更醒目，红色伤害跳字略收敛 */
+.jump-label.delta-heal .jump-value {
+  font-size: 20px;
+  text-shadow:
+    0 1px 0 #052e1f,
+    1px 0 0 #052e1f,
+    -1px 0 0 #052e1f,
+    0 -1px 0 #052e1f,
+    0 0 18px rgba(74, 222, 128, 0.98),
+    0 0 30px rgba(52, 211, 153, 0.5);
+}
+
+.jump-label.delta-damage .jump-value {
+  font-size: 17px;
+}
+
+.jump-label.delta-heal .jump-name {
+  color: #BBF7D0;
+  border: 1px solid rgba(74, 222, 128, 0.24);
+}
+
+.jump-label.delta-heal::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 62px;
+  height: 62px;
+  margin: -31px 0 0 -31px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(74, 222, 128, 0.24) 0%, transparent 68%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+@media (max-width: 1024px) {
+  .core-stage {
+    --orb-size: 222px;
+    height: 302px;
+  }
+}
+
+@media (max-width: 640px) {
+  .core-stage {
+    --orb-size: 200px;
+    height: 282px;
+  }
+
+  .orb-pedestal {
+    width: 226px;
+    height: 46px;
+  }
+
+  .orb-ring.ring-a {
+    width: calc(var(--orb-size) + 58px);
+    height: calc(var(--orb-size) + 58px);
+  }
+
+  .orb-ring.ring-b {
+    width: calc(var(--orb-size) + 30px);
+    height: calc(var(--orb-size) + 30px);
+  }
+
+  .orb-shell .core-center {
+    width: 108px;
+    padding: 8px 6px;
+  }
+
+  .orb-shell .core-center-value {
+    font-size: 25px;
+  }
+
+  .orb-shell .core-center-sub {
+    font-size: 9px;
+  }
+
+  .jump-label.delta-heal .jump-value {
+    font-size: 17px;
+  }
+
+  .jump-label.delta-damage .jump-value {
+    font-size: 15px;
+  }
+
+  .core-center {
+    width: 96px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-shell.is-hit,
+  .orb-sheen,
+  .orb-facets,
+  .orb-ring,
+  .pedestal-ring {
+    animation: none !important;
+  }
+
+  .orb-sheen,
+  .orb-facets {
+    opacity: 0.28;
+  }
+}</style>

@@ -16,6 +16,7 @@ import pytest
 from meeting.config import (
     AGENT_LIBRARY,
     CUSTOM_AGENT_PREFIX,
+    MAX_AGENTS,
     MeetingConfig,
     agent_specs,
     custom_agent_id,
@@ -209,13 +210,14 @@ def test_agent_specs_rejects_unknown_id():
 
 
 def test_agent_specs_caps_agent_count():
-    """角色数上限必须真的生效。"""
-    ids = list(AGENT_LIBRARY)  # 库里正好 5 个，用自定义补到超限
+    """角色数上限必须真的生效（T-018 起上限为 MAX_AGENTS=10）。"""
+    ids = list(AGENT_LIBRARY)  # 库里 5 个，用自定义补到超限
+    extra_count = MAX_AGENTS - len(ids) + 1
     extra = [
-        {"name": f"角色{i}", "role": "x", "id": f"custom-{i}"} for i in range(4)
+        {"name": f"角色{i}", "role": "x", "id": f"custom-{i}"} for i in range(extra_count)
     ]
     with pytest.raises(ValueError, match="最多"):
-        agent_specs(ids + [f"custom-{i}" for i in range(4)], extra)
+        agent_specs(ids + [f"custom-{i}" for i in range(extra_count)], extra)
 
 
 def test_build_initial_state_accepts_custom_agent(monkeypatch):

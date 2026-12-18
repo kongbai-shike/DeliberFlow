@@ -1,5 +1,5 @@
 <template>
-  <section class="battle-arena" :data-active-strike="activeFrame?.label || ''">
+  <section class="battle-arena" :data-active-strike="activeFrame?.label || ''" :data-phase="phase">
     <div class="arena-stepper df-card">
       <div class="stepper-head">
         <div class="stepper-title">
@@ -8,7 +8,7 @@
             逐击对战舞台
             <b v-if="activeFrame" class="df-mono stepper-current">{{ activeFrame.label }}</b>
             <span v-if="activeFrame" class="stepper-sub">
-              / {{ activeFrame.roundLabel }} · {{ activeFrame.meta.name }} · {{ activeFrame.skill.label }}
+              / {{ activeFrame.roundLabel }} · {{ activeFrame.meta.name }} · {{ displaySkillText }}
             </span>
           </span>
         </div>
@@ -76,14 +76,25 @@
       <BattleRoster
         ref="rosterRef"
         :roster="roster"
-        :attack-agent="fx ? fx.agentId : ''"
+        :attack-agent="attackAgent"
         :attack-seq="fx ? fx.seq : 0"
+        :phase="phase"
+        :lunge-x="lungeX"
+        :lunge-y="lungeY"
         @select="focusAgent"
       />
-      <ConsensusCore ref="coreRef" :frame="coreFrame" :running="running" :hit-seq="hitSeq" />
+      <ConsensusCore
+        ref="coreRef"
+        :frame="coreFrame"
+        :running="running"
+        :hit-seq="hitSeq"
+        :hero="coreHero"
+        :attacker="activeFrame?.meta || null"
+      />
       <StrikeDetail
         :frame="activeFrame"
         :frames="frames"
+        :hero="activeHero"
         @select-strike="selectIndex"
         @jump-speech="$emit('jump-speech', $event)"
       />
@@ -140,39 +151,17 @@
           <div
             ref="weaponEl"
             class="fx-weapon fx-projectile"
-            :class="'fx-' + fx.variant"
+            :class="'fx-' + (fx.hero?.fxType || fx.variant)"
             :style="{
               '--fx-color': fx.palette.color,
               '--fx-glow': fx.palette.glow,
               '--fx-accent': fx.palette.accent,
             }"
             :data-fx-seq="fx.seq"
+            :data-fx-type="fx.hero?.fxType || fx.variant"
+            :data-hero-id="fx.hero?.id || ''"
           >
-            <svg class="fx-blade-svg" viewBox="0 0 96 60" width="96" height="60" aria-hidden="true">
-              <path
-                class="fx-blade-aura"
-                d="M 8 30 Q 38 4 92 30 Q 42 26 8 30 Z"
-                :fill="fx.palette.glow"
-                :filter="'url(#' + fx.glowId + ')'"
-                opacity="0.55"
-              />
-              <path
-                class="fx-blade"
-                d="M 6 30 C 28 10, 58 9, 92 30 C 60 24, 34 24, 6 30 Z"
-                :fill="'url(#' + fx.bladeGradientId + ')'"
-              />
-              <path
-                class="fx-blade-edge"
-                d="M 16 29 C 36 18, 58 17, 84 28"
-                fill="none"
-                stroke="#ffffff"
-                stroke-opacity="0.8"
-                stroke-width="1.4"
-                stroke-linecap="round"
-              />
-              <circle class="fx-blade-core" cx="10" cy="30" r="4" :fill="fx.palette.accent" />
-            </svg>
-            <span class="fx-glyph" :style="{ color: fx.palette.color }">{{ fx.glyph }}</span>
+            <HeroSkillFx :hero="fx.hero" />
           </div>
 
           <div
@@ -200,7 +189,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import BattleRoster from './BattleRoster.vue'
 import ConsensusCore from './ConsensusCore.vue'
 import StrikeDetail from './StrikeDetail.vue'
+import HeroSkillFx from './HeroSkillFx.vue'
 import { buildBattleModel } from '../utils/battle.js'
+import { assignHeroes, heroForAgentMeta } from '../utils/chibiHeroes.js'
 
 const props = defineProps({
   blocks: { type: Array, default: () => [] },
@@ -231,6 +222,21 @@ const activeIndex = ref(0)
 const playing = ref(false)
 let playTimer = null
 
+const heroMap = computed(() => assignHeroes(model.value.agentList || []))
+
+function heroForFrame(frame) {
+  if (!frame) return null
+  const key = String(frame.agent ?? frame.meta?.id ?? '')
+  const assigned = heroMap.value.get(key)
+  if (assigned) return assigned
+  return heroForAgentMeta(frame.meta || { id: key })
+}
+
+function heroForMeta(meta) {
+  const key = String(meta?.id ?? '')
+  return heroMap.value.get(key) || heroForAgentMeta(meta || { id: key })
+}
+
 const activeFrame = computed(() => {
   const list = frames.value
   if (!list.length) return null
@@ -239,8 +245,19 @@ const activeFrame = computed(() => {
 
 const progressPct = computed(() => (total.value ? ((activeIndex.value + 1) / total.value) * 100 : 0))
 
+const activeHero = computed(() => heroForFrame(activeFrame.value))
+const displaySkillText = computed(() => {
+  if (!activeFrame.value) return ''
+  const hero = activeHero.value
+  return hero ? `${hero.name} · ${hero.skillName}` : activeFrame.value.skill?.label || ''
+})
+
 const FLIGHT_MS = 420
-const PLAY_INTERVAL_MS = 2000
+const PLAY_INTERVAL_MS = 2950
+const FOCUS_MS = 280
+const LUNGE_MS = 280
+const LUNGE_FLIGHT_DELAY_MS = 190
+const RETURN_MS = 420
 const FX_PALETTES = {
   assault: { color: '#FBBF24', glow: '#F59E0B', accent: '#FDE68A' },
   counter: { color: '#FB7185', glow: '#E11D48', accent: '#FECDD3' },
@@ -250,7 +267,13 @@ const FX_PALETTES = {
 }
 
 const coreFrame = ref(activeFrame.value)
+// 攻击标签跟随当前出招者（飞行途中球体仍展示上一击结果，但标签应先亮出正在出手的职业）
+const coreHero = computed(() => heroForFrame(activeFrame.value))
 const hitSeq = ref(0)
+const phase = ref('idle')
+const lungeX = ref(0)
+const lungeY = ref(0)
+const attackAgent = computed(() => fx.value?.agentId || activeFrame.value?.agent || '')
 const gridEl = ref(null)
 const rosterRef = ref(null)
 const coreRef = ref(null)
@@ -273,8 +296,30 @@ function shortenText(text, max) {
   return s.length > max ? `${s.slice(0, max)}…` : s
 }
 
-function fxPalette(frame) {
+function fxPalette(frame, hero) {
+  if (hero) return { color: hero.color, glow: hero.glow, accent: hero.accent }
   return FX_PALETTES[frame?.skill?.id] || FX_PALETTES.assault
+}
+
+function computeLunge(frame) {
+  if (prefersReducedMotion()) return { x: 0, y: 0 }
+  const gridRect = gridEl.value?.getBoundingClientRect()
+  if (!gridRect || gridRect.width <= 0) return { x: 0, y: 0 }
+  const narrow = gridRect.width <= 900
+  if (narrow) return { x: 0, y: 30 }
+  const heroRect = rosterRef.value?.getHeroRect?.(frame.agent)
+  const stageRect = coreRef.value?.getStageRect?.()
+  if (!heroRect || heroRect.width <= 0 || !stageRect || stageRect.width <= 0) {
+    return { x: 64, y: 12 }
+  }
+  const fromX = heroRect.left - gridRect.left + heroRect.width * 0.58
+  const fromY = heroRect.top - gridRect.top + heroRect.height * 0.48
+  const toX = stageRect.left - gridRect.left + stageRect.width / 2
+  const toY = stageRect.top - gridRect.top + stageRect.height / 2
+  return {
+    x: clampNum((toX - fromX) * 0.32, 44, 132),
+    y: clampNum((toY - fromY) * 0.26, -18, 40),
+  }
 }
 
 function buildFxLabel(frame) {
@@ -309,18 +354,19 @@ function cancelFxAnimations() {
   fxAnimations = []
 }
 
-function measureFx(frame) {
+function measureFx(frame, lunge = { x: 0, y: 0 }) {
   const gridRect = gridEl.value?.getBoundingClientRect()
   const hasGrid = Boolean(gridRect && gridRect.width > 0 && gridRect.height > 0)
   const width = Math.max(1, Math.round(hasGrid ? gridRect.width : 960))
   const height = Math.max(1, Math.round(hasGrid ? gridRect.height : 560))
   const narrow = width <= 900
-  const rosterRect = rosterRef.value?.getAgentRect?.(frame.agent)
+  const rosterRect =
+    rosterRef.value?.getHeroRect?.(frame.agent) || rosterRef.value?.getAgentRect?.(frame.agent)
   let from
   if (hasGrid && rosterRect && rosterRect.width > 0 && rosterRect.height > 0) {
     from = {
-      x: clampNum(rosterRect.left - gridRect.left + rosterRect.width * 0.55, 8, width - 8),
-      y: clampNum(rosterRect.top - gridRect.top + rosterRect.height * 0.5, 8, height - 8),
+      x: clampNum(rosterRect.left - gridRect.left + rosterRect.width * 0.58 + (lunge.x || 0), 8, width - 8),
+      y: clampNum(rosterRect.top - gridRect.top + rosterRect.height * 0.48 + (lunge.y || 0), 8, height - 8),
     }
   } else {
     const seat = Math.max(
@@ -366,7 +412,8 @@ function measureFx(frame) {
     y: (from.y + to.y) / 2 + ny * bend,
   }
   const pathD = `M ${from.x.toFixed(1)} ${from.y.toFixed(1)} Q ${ctrl.x.toFixed(1)} ${ctrl.y.toFixed(1)} ${to.x.toFixed(1)} ${to.y.toFixed(1)}`
-  const palette = fxPalette(frame)
+  const hero = heroForFrame(frame)
+  const palette = fxPalette(frame, hero)
   return {
     width,
     height,
@@ -376,8 +423,9 @@ function measureFx(frame) {
     ctrl,
     pathD,
     palette,
-    variant: frame.skill?.id || 'assault',
-    glyph: frame.skill?.glyph || '✦',
+    hero,
+    variant: hero?.fxType || frame.skill?.id || 'assault',
+    glyph: hero?.glyph || frame.skill?.glyph || '✦',
     label: buildFxLabel(frame),
     gradientId: `fx-trail-grad-${fxSeq}`,
     bladeGradientId: `fx-blade-grad-${fxSeq}`,
@@ -481,33 +529,67 @@ async function launchFx(frame) {
   clearFxTimers()
   cancelFxAnimations()
   fx.value = null
-  if (!frame) return
+  phase.value = 'idle'
+  if (!frame) {
+    lungeX.value = 0
+    lungeY.value = 0
+    return
+  }
   if (!coreFrame.value) coreFrame.value = frame
   await nextTick()
   if (seq !== fxSeq || !fxReady) return
-  const state = measureFx(frame)
-  fx.value = {
-    seq,
-    agentId: frame.agent,
-    turnKey: frame.key,
-    ...state,
-  }
-  await nextTick()
-  if (seq !== fxSeq) return
-  const flightMs = runFlight(fx.value)
+  const reduced = prefersReducedMotion()
+  const lunge = computeLunge(frame)
+  const state = measureFx(frame, lunge)
+  lungeX.value = reduced ? 0 : lunge.x
+  lungeY.value = reduced ? 0 : lunge.y
+  phase.value = 'focus'
+  const focusMs = reduced ? 20 : FOCUS_MS
+  const lungeDelay = reduced ? 20 : LUNGE_FLIGHT_DELAY_MS
+
+  // 1) 高亮聚焦蓄力 → 2) 前冲突进
   fxTimers.push(
     setTimeout(() => {
       if (seq !== fxSeq) return
-      coreFrame.value = frame
-      hitSeq.value += 1
-    }, flightMs),
+      phase.value = 'lunge'
+    }, focusMs),
   )
+
+  // 3) 在突进峰值瞬间发射职业专属技能，命中后回位
   fxTimers.push(
-    setTimeout(() => {
+    setTimeout(async () => {
+      if (seq !== fxSeq || !fxReady) return
+      fx.value = {
+        seq,
+        agentId: frame.agent,
+        turnKey: frame.key,
+        ...state,
+      }
+      await nextTick()
       if (seq !== fxSeq) return
-      cancelFxAnimations()
-      fx.value = null
-    }, flightMs + 900),
+      const flightMs = runFlight(fx.value)
+      fxTimers.push(
+        setTimeout(() => {
+          if (seq !== fxSeq) return
+          coreFrame.value = frame
+          hitSeq.value += 1
+          phase.value = 'return'
+          fxTimers.push(
+            setTimeout(() => {
+              if (seq !== fxSeq) return
+              phase.value = 'idle'
+            }, reduced ? 60 : RETURN_MS),
+          )
+        }, flightMs),
+      )
+      fxTimers.push(
+        setTimeout(() => {
+          if (seq !== fxSeq) return
+          cancelFxAnimations()
+          fx.value = null
+        }, flightMs + 900),
+      )
+    }, focusMs + lungeDelay),
   )
 }
 
@@ -523,6 +605,9 @@ watch(
       clearFxTimers()
       cancelFxAnimations()
       fx.value = null
+      phase.value = 'idle'
+      lungeX.value = 0
+      lungeY.value = 0
       coreFrame.value = null
       return
     }
@@ -623,6 +708,8 @@ const roster = computed(() => {
       id: meta.id,
       name: meta.name,
       role: meta.role,
+      hero: heroForMeta(meta),
+      dim: Boolean(active && active.agent !== meta.id),
       position:
         latest?.turn?.position ||
         factsById.get(meta.id)?.position ||

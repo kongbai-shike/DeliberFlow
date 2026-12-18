@@ -588,7 +588,7 @@ const scenarioId = ref('')
 const presetIdx = ref(null)
 const loading = ref(true)
 const loadError = ref('')
-const maxAgents = ref(8)
+const maxAgents = ref(10)
 
 // 自定义 / AI 角色草稿：_key 做 v-for 的稳定 key，提交时去掉下划线字段。
 // 角色名是前端引用自定义角色的唯一句柄（custom-name:<name>），
@@ -1180,7 +1180,7 @@ async function loadMeta() {
     modes.value = meta.modes || []
     agendas.value = meta.agendas || []
     criteriaSets.value = meta.criteria_sets || []
-    maxAgents.value = Number(meta.limits?.max_agents) || 8
+    maxAgents.value = Number(meta.limits?.max_agents) || 10
     metaDefaults = {
       default_agent_ids: [...(meta.default_agent_ids || [])],
       default_mode: meta.default_mode || 'delphi',

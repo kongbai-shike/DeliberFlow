@@ -268,7 +268,7 @@ CUSTOM_AGENT_NAME_PREFIX = "custom-name:"
 
 # 一场会最多几个角色：再多，观察员的单次上下文（每轮 N 段发言）会顶到
 # 1100 输出 token 的解析上限，宁可提前拒绝也不要跑一半崩掉。
-MAX_AGENTS = 8
+MAX_AGENTS = 10
 
 OPTION_COLORS = [
     "#E4572E",

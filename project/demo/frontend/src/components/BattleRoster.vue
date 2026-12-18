@@ -1,5 +1,5 @@
 <template>
-  <aside class="roster-card df-card" aria-label="参战阵容">
+  <aside class="roster-card df-card" :class="{ 'is-compact': compact }" aria-label="参战阵容">
     <header class="df-card-head roster-head">
       <span class="df-card-title">
         <span class="hud-dot"></span>
@@ -14,15 +14,48 @@
         :key="row.id"
         type="button"
         class="roster-item"
-        :class="{ active: row.active, spoked: row.count > 0, attacking: row.id === pulseId }"
+        :class="{
+          active: row.active,
+          spoked: row.count > 0,
+          dim: row.dim,
+          focused: row.active,
+          attacking: row.id === attackAgent && (phase === 'lunge' || phase === 'return'),
+          'phase-focus': row.id === attackAgent && phase === 'focus',
+          'phase-lunge': row.id === attackAgent && phase === 'lunge',
+          'phase-return': row.id === attackAgent && phase === 'return',
+        }"
         :data-agent-id="row.id"
+        :data-hero-id="row.hero.id"
         :data-attack-seq="attackSeq"
-        :style="{ '--agent-color': row.color }"
+        :data-phase="row.id === attackAgent ? phase : 'idle'"
+        :style="{
+          '--agent-color': row.color,
+          '--hero-color': row.hero.color,
+          '--hero-glow': row.hero.glow,
+          '--hero-accent': row.hero.accent,
+          '--lunge-x': row.id === attackAgent ? lungeX + 'px' : '0px',
+          '--lunge-y': row.id === attackAgent ? lungeY + 'px' : '0px',
+        }"
         :aria-pressed="row.active"
         :title="`${row.name}${row.role ? ' · ' + row.role : ''}`"
         @click="$emit('select', row.id)"
       >
-        <span class="roster-avatar" :style="{ background: row.color }">{{ row.initial }}</span>
+        <span class="roster-portrait">
+          <span class="roster-chibi">
+            <span class="chibi-bob">
+              <ChibiSprite :hero="row.hero" :size="heroSize" :active="row.active" />
+            </span>
+            <span
+              v-if="row.id === attackAgent && (phase === 'focus' || phase === 'lunge')"
+              :key="'ring-' + attackSeq"
+              class="hero-charge-ring"
+              aria-hidden="true"
+            ></span>
+          </span>
+          <span class="roster-class-badge" :title="`${row.hero.name} · ${row.hero.skillName}`">
+            <i aria-hidden="true">{{ row.hero.glyph }}</i>{{ row.hero.title }}
+          </span>
+        </span>
         <span class="roster-main">
           <span class="roster-top">
             <span class="roster-name">{{ row.name }}</span>
@@ -54,7 +87,7 @@
           </span>
           <span v-if="row.position" class="roster-position" :title="row.position">{{ row.position }}</span>
         </span>
-        <span v-if="row.id === pulseId" :key="'pulse-' + attackSeq" class="roster-strike-flash" aria-hidden="true"></span>
+        <span v-if="row.id === attackAgent && phase === 'lunge'" :key="'pulse-' + attackSeq" class="roster-strike-flash" aria-hidden="true"></span>
       </button>
     </div>
 
@@ -63,33 +96,22 @@
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
+import ChibiSprite from './ChibiSprite.vue'
 
 const props = defineProps({
   roster: { type: Array, default: () => [] },
   attackAgent: { type: String, default: '' },
   attackSeq: { type: Number, default: 0 },
+  phase: { type: String, default: 'idle' },
+  lungeX: { type: Number, default: 0 },
+  lungeY: { type: Number, default: 0 },
 })
 defineEmits(['select'])
 
 const listEl = ref(null)
-const pulseId = ref('')
-let pulseTimer = null
-
-watch(
-  () => props.attackSeq,
-  async (seq) => {
-    if (!seq || !props.attackAgent) return
-    if (pulseTimer) clearTimeout(pulseTimer)
-    pulseId.value = ''
-    await nextTick()
-    pulseId.value = props.attackAgent
-    pulseTimer = setTimeout(() => {
-      pulseId.value = ''
-      pulseTimer = null
-    }, 560)
-  },
-)
+const compact = computed(() => props.roster.length >= 6)
+const heroSize = computed(() => (compact.value ? 36 : 58))
 
 function findAgentEl(agentId) {
   const root = listEl.value
@@ -106,21 +128,24 @@ function getAgentRect(agentId) {
   return el ? el.getBoundingClientRect() : null
 }
 
-onBeforeUnmount(() => {
-  if (pulseTimer) {
-    clearTimeout(pulseTimer)
-    pulseTimer = null
-  }
-})
+function getHeroRect(agentId) {
+  const el = findAgentEl(agentId)
+  const sprite = el ? el.querySelector('.chibi-sprite') : null
+  const target = sprite || el
+  return target ? target.getBoundingClientRect() : null
+}
 
-defineExpose({ getAgentRect })
+defineExpose({ getAgentRect, getHeroRect })
 </script>
 
 <style scoped>
 .roster-card {
+  position: relative;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   min-width: 0;
+  overflow: visible;
 }
 
 .roster-head {
@@ -148,16 +173,17 @@ defineExpose({ getAgentRect })
   flex-direction: column;
   gap: 8px;
   padding: 10px;
-  overflow-y: auto;
-  scrollbar-width: thin;
+  overflow: visible;
 }
 
 .roster-item {
   --agent-color: var(--df-cyan);
+  --hero-color: var(--agent-color);
+  --hero-glow: var(--agent-color);
   position: relative;
   overflow: hidden;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 9px;
   width: 100%;
   padding: 9px 9px 8px;
@@ -168,8 +194,10 @@ defineExpose({ getAgentRect })
   text-align: left;
   font-family: inherit;
   cursor: pointer;
-  transition: border-color 0.18s ease, background 0.18s ease, transform 0.18s ease,
-    box-shadow 0.18s ease;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.28s ease,
+    opacity 0.2s ease, filter 0.2s ease, box-shadow 0.18s ease;
 }
 
 .roster-item:hover {
@@ -183,39 +211,100 @@ defineExpose({ getAgentRect })
 }
 
 .roster-item.active {
-  border-color: var(--agent-color);
+  border-color: var(--hero-color, var(--agent-color));
   background: linear-gradient(135deg, rgba(56, 189, 248, 0.09), rgba(17, 25, 40, 0.85));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent-color) 35%, transparent),
-    0 0 22px -8px var(--agent-color);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--hero-color, var(--agent-color)) 35%, transparent),
+    0 0 22px -8px var(--hero-color, var(--agent-color));
+}
+
+.roster-item.dim {
+  opacity: 0.52;
+  filter: saturate(0.7) brightness(0.86);
+  transform: scale(0.972);
+}
+
+.roster-item.dim:hover {
+  opacity: 0.86;
+  filter: none;
 }
 
 .roster-item.attacking {
-  animation: roster-lunge 460ms cubic-bezier(0.2, 0.8, 0.3, 1);
-  border-color: var(--agent-color);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--agent-color) 55%, transparent),
-    0 0 30px -6px var(--agent-color);
+  border-color: var(--hero-color, var(--agent-color));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hero-color, var(--agent-color)) 55%, transparent),
+    0 0 30px -6px var(--hero-color, var(--agent-color));
 }
 
-@keyframes roster-lunge {
+.roster-item.phase-focus {
+  transition: border-color 0.18s ease, background 0.18s ease, opacity 0.2s ease,
+    filter 0.2s ease, box-shadow 0.18s ease;
+  transform: translate3d(0, 0, 0);
+  border-color: var(--hero-color, var(--agent-color));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--hero-color, var(--agent-color)) 52%, transparent),
+    0 0 30px -7px var(--hero-color, var(--agent-color)),
+    inset 0 0 26px -18px var(--hero-accent, #ffffff);
+  z-index: 4;
+}
+
+.roster-item.phase-lunge {
+  transform: translate3d(var(--lunge-x, 0px), var(--lunge-y, 0px), 0);
+  transition: transform 280ms cubic-bezier(0.18, 0.78, 0.24, 1);
+  z-index: 6;
+  border-color: var(--hero-color, var(--agent-color));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--hero-color, var(--agent-color)) 58%, transparent),
+    0 0 34px -5px var(--hero-color, var(--agent-color));
+}
+
+.roster-item.phase-return {
+  transform: translate3d(0, 0, 0);
+  transition: transform 400ms cubic-bezier(0.22, 0.72, 0.28, 1);
+  z-index: 5;
+}
+
+.roster-item.phase-focus .roster-chibi,
+.roster-item.phase-return .roster-chibi,
+.roster-item.phase-lunge .roster-chibi {
+  transition: none;
+}
+
+.chibi-bob {
+  position: relative;
+  z-index: 1;
+  display: block;
+  will-change: transform;
+}
+
+.roster-item.phase-focus .chibi-bob {
+  animation: chibi-charge 300ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.roster-item.phase-lunge .chibi-bob {
+  filter: brightness(1.18) drop-shadow(0 0 9px var(--hero-color));
+}
+
+.roster-item.phase-return .chibi-bob {
+  animation: chibi-settle 400ms ease-out both;
+}
+
+@keyframes chibi-charge {
   0% {
-    transform: translateX(0) scale(1);
-    filter: brightness(1);
+    transform: translateY(0) scale(1);
   }
-  28% {
-    transform: translateX(-5px) scale(0.985);
-    filter: brightness(1.2);
-  }
-  52% {
-    transform: translateX(8px) scale(1.035);
-    filter: brightness(1.4);
-  }
-  78% {
-    transform: translateX(-2px) scale(0.995);
-    filter: brightness(1.1);
+  38% {
+    transform: translateY(4px) scale(0.92, 0.96);
   }
   100% {
-    transform: translateX(0) scale(1);
-    filter: brightness(1);
+    transform: translateY(-5px) scale(1.09);
+  }
+}
+
+@keyframes chibi-settle {
+  0% {
+    transform: translateY(-4px) scale(1.07);
+  }
+  100% {
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -247,17 +336,147 @@ defineExpose({ getAgentRect })
   }
 }
 
-.roster-avatar {
+.roster-portrait {
   flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  color: #08101c;
-  font-size: 14px;
-  font-weight: 800;
-  box-shadow: 0 0 16px -5px var(--agent-color);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  width: 58px;
+  min-width: 0;
+}
+
+.roster-chibi {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform-origin: 50% 80%;
+}
+
+.hero-charge-ring {
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  z-index: 0;
+  width: 68px;
+  height: 24px;
+  margin-left: -34px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--hero-color) 72%, transparent);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 40deg,
+    color-mix(in srgb, var(--hero-color) 70%, transparent) 40deg 140deg,
+    transparent 140deg 220deg,
+    color-mix(in srgb, var(--hero-accent) 80%, transparent) 220deg 320deg,
+    transparent 320deg
+  );
+  box-shadow: 0 0 16px -2px var(--hero-color);
+  opacity: 0.95;
+  pointer-events: none;
+  animation: hero-ring-spin 1.1s linear infinite;
+}
+
+@keyframes hero-ring-spin {
+  to {
+    transform: rotate(360deg) scaleY(0.42);
+  }
+}
+
+.roster-class-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 1px 4px;
+  border: 1px solid color-mix(in srgb, var(--hero-color) 48%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--hero-color) 20%, rgba(7, 11, 20, 0.82));
+  color: #F8FAFC;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roster-class-badge i {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--hero-color);
+}
+
+.is-compact .roster-item {
+  padding: 4px 7px;
+  gap: 7px;
+  border-radius: 8px;
+}
+
+.is-compact .roster-list {
+  gap: 5px;
+  padding: 7px;
+}
+
+.is-compact .roster-portrait {
+  width: 46px;
+}
+
+.is-compact .roster-class-badge {
+  max-width: 46px;
+  padding: 0 3px;
+  font-size: 7.8px;
+  line-height: 1.35;
+}
+
+.is-compact .roster-class-badge i {
+  display: none;
+}
+
+.is-compact .roster-main {
+  gap: 1px;
+}
+
+.is-compact .roster-name {
+  font-size: 11.5px;
+}
+
+.is-compact .roster-role,
+.is-compact .roster-position,
+.is-compact .roster-last {
+  display: none;
+}
+
+.is-compact .roster-state {
+  font-size: 9px;
+}
+
+.is-compact .roster-energy {
+  margin-top: 0;
+  gap: 1px;
+}
+
+.is-compact .energy-head {
+  display: none;
+}
+
+.is-compact .roster-meta {
+  margin-top: 0;
+  font-size: 9px;
+}
+
+.is-compact .roster-strikes b {
+  font-size: 9.5px;
+}
+
+.is-compact .roster-skill {
+  padding: 0 4px;
+  font-size: 8.5px;
+  line-height: 1.4;
 }
 
 .roster-main {
@@ -459,11 +678,13 @@ defineExpose({ getAgentRect })
   .roster-list {
     display: flex;
     flex-direction: column;
-    padding: 8px;
+    gap: 12px;
+    padding: 8px 8px 10px;
   }
 
-  .roster-item {
-    align-items: center;
+  .is-compact .roster-list {
+    gap: 9px;
+    padding: 6px 7px 8px;
   }
 
   .roster-position {
@@ -472,13 +693,24 @@ defineExpose({ getAgentRect })
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .roster-item.attacking,
-  .roster-strike-flash {
-    animation: none;
+  .roster-item,
+  .roster-item.phase-focus,
+  .roster-item.phase-lunge,
+  .roster-item.phase-return {
+    transform: none !important;
+    transition: none !important;
   }
 
+  .roster-item.phase-focus .chibi-bob,
+  .roster-item.phase-return .chibi-bob,
+  .hero-charge-ring,
   .roster-strike-flash {
+    animation: none !important;
     display: none;
+  }
+
+  .roster-item.dim {
+    transform: none;
   }
 }
 </style>
