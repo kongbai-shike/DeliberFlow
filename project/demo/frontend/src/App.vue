@@ -4,10 +4,10 @@
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="12" cy="5" r="2.6" fill="#fff" />
-            <circle cx="5" cy="18" r="2.6" fill="#fff" fill-opacity="0.82" />
-            <circle cx="19" cy="18" r="2.6" fill="#fff" fill-opacity="0.82" />
-            <path d="M12 7.6v3.4M12 11l-5.4 5M12 11l5.4 5" stroke="#fff" stroke-width="1.8" stroke-linecap="round" />
+            <circle cx="12" cy="5" r="2.6" fill="#04121F" />
+            <circle cx="5" cy="18" r="2.6" fill="#04121F" fill-opacity="0.82" />
+            <circle cx="19" cy="18" r="2.6" fill="#04121F" fill-opacity="0.82" />
+            <path d="M12 7.6v3.4M12 11l-5.4 5M12 11l5.4 5" stroke="#04121F" stroke-width="1.8" stroke-linecap="round" />
           </svg>
         </div>
         <div class="brand-text">
@@ -72,8 +72,11 @@ function isActive(path) {
   align-items: center;
   gap: 32px;
   padding: 0 24px;
-  background: var(--df-surface);
-  border-bottom: 1px solid var(--df-border);
+  background: var(--df-glass-translucent, rgba(11, 17, 32, 0.72));
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid var(--df-glass-border);
+  box-shadow: 0 1px 0 rgba(56, 189, 248, 0.06), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -82,14 +85,21 @@ function isActive(path) {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: var(--df-primary);
-  color: #fff;
+  background: linear-gradient(135deg, var(--df-primary) 0%, var(--df-primary-strong) 100%);
+  color: var(--df-text-inverse);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45), 0 0 16px rgba(56, 189, 248, 0.35);
   display: grid;
   place-items: center;
 }
 
 .brand-text { min-width: 0; }
-.brand-name { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.brand-name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--df-text);
+}
 .brand-sub { font-size: 11px; color: var(--df-text-muted); white-space: nowrap; }
 
 .nav { display: flex; align-items: center; gap: 4px; height: 100%; }
@@ -103,11 +113,14 @@ function isActive(path) {
   color: var(--df-text-secondary);
   font-size: 13px;
   font-weight: 500;
-  transition: color 0.15s ease;
+  border-radius: 8px 8px 0 0;
+  transition: color 0.15s ease, background 0.15s ease;
 }
-.nav-item:hover { color: var(--df-text); }
-.nav-item.active { color: var(--df-primary); font-weight: 600; }
-.nav-item.active::after {
+.nav-item:hover { color: var(--df-text); background: rgba(56, 189, 248, 0.06); }
+.nav-item.active,
+.nav-item.router-link-active { color: var(--df-primary-ink); font-weight: 600; }
+.nav-item.active::after,
+.nav-item.router-link-active::after {
   content: '';
   position: absolute;
   left: 8px;
@@ -115,10 +128,14 @@ function isActive(path) {
   bottom: -1px;
   height: 2px;
   border-radius: 2px 2px 0 0;
-  background: var(--df-primary);
+  background: linear-gradient(90deg, var(--df-primary) 0%, var(--df-primary-strong) 100%);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.75), 0 0 2px rgba(56, 189, 248, 0.9);
 }
 
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+.topbar-right .df-tag-success {
+  text-shadow: 0 0 10px rgba(16, 185, 129, 0.35);
+}
 .engine-note { font-size: 11.5px; color: var(--df-text-muted); }
 
 .main { min-height: calc(100vh - 56px); }

@@ -29,6 +29,10 @@
           <div class="kpi-label">共识 / 阈值</div>
           <div class="kpi-value df-num">{{ consensusText }}</div>
         </div>
+        <div class="kpi">
+          <div class="kpi-label">活跃逐击</div>
+          <div class="kpi-value df-num kpi-strike-value">{{ activeFrame ? activeFrame.label : '—' }}</div>
+        </div>
         <div class="kpi" :title="tokensTitle">
           <div class="kpi-label">Tokens</div>
           <div class="kpi-value df-num">{{ tokensText }}</div>
@@ -98,241 +102,354 @@
       <router-link to="/setup" class="df-btn df-btn-primary">去新建会议</router-link>
     </div>
 
-    <div v-else class="meeting-grid">
-      <!-- 左列：时间线 -->
-      <section ref="timelineEl" class="timeline-col">
-        <OutcomeSummaryCard v-if="hasOutcome" :facts="facts" :rounds="allRounds" />
+    <div v-else class="meeting-body">
+      <!-- 主舞台：逐击对战回放 -->
+      <BattleArena
+        ref="battleRef"
+        :blocks="blocks"
+        :agents="agents"
+        :facts="facts"
+        :config="config"
+        :options="meetingOptions"
+        :running="running"
+        :flash-speech-id="flashSpeechId"
+        @active-change="activeFrame = $event"
+        @jump-speech="jumpToSpeech"
+      />
 
-        <div v-for="block in blocks" :key="block.round" class="round-block">
-          <div class="round-divider">
-            <span class="round-chip">{{ block.round === 0 ? '开场轮' : `第 ${block.round} 轮` }}</span>
-            <span class="round-line"></span>
-            <span class="round-status df-tag" :class="block.record ? statusTagClass(block.record.status) : ''">{{ block.record ? `共识 ${fmt(block.record.consensus)} · ${block.record.status_label || block.record.status}` : '进行中' }}</span>
+      <!-- 底部：人类指挥官 + 终局护栏 -->
+      <section class="command-deck">
+        <div class="command-card df-card">
+          <div class="command-head">
+            <div class="command-title-wrap">
+              <span class="deck-kicker">HUMAN COMMANDER</span>
+              <span class="deck-title">人类指挥官 · 现场指挥台</span>
+            </div>
+            <span v-if="activeFrame" class="df-tag df-tag-primary df-mono">{{ activeFrame.label }}</span>
           </div>
 
-          <SpeechCard
-            v-for="turn in block.turns"
-            :key="turn.speech_id || `${block.round}-${turn.agent}`"
-            :turn="turn"
-            :spec="specOf(turn.agent)"
-            :stance-options="stanceOptions"
-            :brief="briefOf(block, turn.agent)"
-            :flash="flashSpeechId === turn.speech_id"
-            @click="onCardClick(turn)"
-          />
-
-          <div v-if="block.record" class="round-assess">
-            <span class="assess-item">综合 <b class="df-num">{{ fmt(block.record.consensus) }}</b></span>
-            <span class="assess-item">分布 <b class="df-num">{{ fmt(block.record.distribution_consensus) }}</b></span>
-            <span class="assess-item">裁判 <b class="df-num">{{ fmt(block.record.judge_consensus) }}</b></span>
-            <span class="assess-item">位移 <b class="df-num">{{ fmt(block.record.movement, 3) }}</b></span>
-            <span v-if="block.record.stance_converged !== undefined" class="assess-item">
-              立场稳定 <b class="df-num">{{ block.record.stance_converged ? '是' : '否' }}</b>
-            </span>
-          </div>
+          <template v-if="activeFrame">
+            <div class="command-speaker">
+              <span class="speaker-dot" :style="{ background: activeFrame.meta.color }"></span>
+              <b>{{ activeFrame.meta.name }}</b>
+              <span class="command-role">{{ activeFrame.meta.role || activeFrame.turn?.role || '' }}</span>
+              <span class="skill-badge" :class="`skill-${activeFrame.skill.tone}`">{{ activeFrame.skill.label }}</span>
+              <span class="command-stance" :title="activeFrame.turn?.position || ''">{{ activeFrame.turn?.position || '未标注立场' }}</span>
+            </div>
+            <p class="command-quote">{{ activeFrame.turn?.speech || '（这击没有记录到原话文本）' }}</p>
+            <div class="command-meta">
+              <span>综合共识 {{ (activeFrame.combined * 100).toFixed(1) }}%</span>
+              <span class="command-delta" :class="`delta-${activeFrame.impact.direction}`">
+                {{ activeFrame.impact.arrow }} {{ activeFrame.impact.text }}
+              </span>
+              <span>{{ activeFrame.status.label }}</span>
+              <span>{{ activeFrame.roundLabel }} · {{ activeFrame.meta.name }}</span>
+            </div>
+            <div class="command-actions">
+              <button
+                type="button"
+                class="df-btn df-btn-primary df-btn-sm"
+                :disabled="!activeFrame.speechId"
+                @click="jumpToSpeech({ speech_id: activeFrame.speechId })"
+              >跳到本击原话</button>
+              <button
+                type="button"
+                class="df-btn df-btn-sm"
+                :disabled="!nextDissent"
+                @click="jumpToDissent"
+              >跳到最近异议{{ nextDissent ? ` · ${nextDissent.speech_id}` : '' }}</button>
+              <button type="button" class="df-btn df-btn-ghost df-btn-sm" @click="activeTab = 'speeches'">展开完整发言流</button>
+            </div>
+          </template>
+          <p v-else class="command-empty df-muted">选择任意一击，查看原话并跳转到对应发言。</p>
         </div>
 
-        <!-- 本次对话 Token 详细计量：实时累计与历史回看都可见 -->
-        <section class="token-card df-card">
+        <div class="guardrail-card df-card">
           <div class="df-card-head">
-            <span class="df-card-title">本次对话 Token 详细计量</span>
-            <span class="df-tag" :class="running ? 'df-tag-primary' : ''">{{ running ? '进行中实时累计' : '本场统计' }}</span>
+            <span class="df-card-title">终局护栏</span>
+            <span class="df-tag" :class="guardrailTagClass">{{ decisionVerdictLabel }}</span>
           </div>
-
-          <div class="token-total-row">
-            <div class="token-total-main">
-              <span class="token-total-label">此对话共使用</span>
-              <strong class="token-total-value df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.total) : '—' }}</strong>
-              <span class="token-total-unit">tokens</span>
-            </div>
-            <div class="token-total-sub">
-              <span>总输入 <b class="df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.input) : '—' }}</b></span>
-              <span>总输出 <b class="df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.output) : '—' }}</b></span>
-            </div>
+          <div class="guardrail-body">
+            <template v-if="decision">
+              <p class="guardrail-headline">{{ decision.headline || '暂无终局裁决说明。' }}</p>
+              <details v-if="guardrailRationale.length" class="guardrail-details">
+                <summary>裁决依据（{{ guardrailRationale.length }}）</summary>
+                <ul class="guardrail-reasons">
+                  <li v-for="(item, idx) in guardrailRationale" :key="`reason-${idx}`">{{ item }}</li>
+                </ul>
+              </details>
+              <div v-if="decisionConditions.length" class="guardrail-block">
+                <div class="guardrail-label">执行条件</div>
+                <ul class="guardrail-list">
+                  <li v-for="(item, idx) in decisionConditions" :key="`cond-${idx}`">{{ item }}</li>
+                </ul>
+              </div>
+              <div v-if="decisionOverturn.length" class="guardrail-block">
+                <div class="guardrail-label">翻案触发</div>
+                <ul class="guardrail-list">
+                  <li v-for="(item, idx) in decisionOverturn" :key="`over-${idx}`">{{ item }}</li>
+                </ul>
+              </div>
+              <div v-if="decisionDissent.length" class="guardrail-dissent">
+                <span class="guardrail-dissent-label">异议溯源 · 点击跳回对应发言</span>
+                <button
+                  v-for="(item, idx) in decisionDissent"
+                  :key="item.speech_id || `dissent-${idx}`"
+                  type="button"
+                  class="dissent-chip"
+                  @click="jumpToSpeech(item)"
+                >
+                  <span class="dissent-name">{{ item.name || '异议' }}</span>
+                  <span class="df-mono dissent-id">{{ item.speech_id }}</span>
+                </button>
+              </div>
+            </template>
+            <p v-else class="guardrail-empty df-muted">终局护栏尚未生成，会议进行中或本场未产出裁决。</p>
           </div>
+        </div>
+      </section>
 
-          <p v-if="!tokenSummary.hasData" class="token-empty df-muted">
-            旧存档未记录 Token 用量，或本场尚未产生模型调用。
-          </p>
-          <template v-else>
-            <div class="token-section-title">分角色发言消耗</div>
-            <div class="token-table-wrap">
-              <table class="data-table token-table">
+      <!-- 存档与复盘区：完整发言流、S2/S4/报告/S6/图表/Token 全部保留 -->
+      <section class="outputs df-card archive-card">
+        <div class="df-card-head">
+          <span class="df-card-title">战报复盘与存档</span>
+          <span class="df-muted outputs-hint">完整发言流 · S2 · S4 · 报告 · S6 · 图表 · Token</span>
+        </div>
+        <el-tabs v-model="activeTab" class="outputs-tabs">
+          <el-tab-pane label="发言流" name="speeches" lazy>
+            <p class="tab-hint">
+              当前回放：<b class="df-mono">{{ activeFrame ? activeFrame.label : '—' }}</b>。逐条原话保留如下，点击下方任何「跳到原话」入口都会同步切换回放并高亮本击。
+            </p>
+            <div v-for="block in blocks" :key="`flow-${block.round}`" class="round-block">
+              <div class="round-divider">
+                <span class="round-chip">{{ block.round === 0 ? '开场轮' : `第 ${block.round} 轮` }}</span>
+                <span class="round-line"></span>
+                <span class="round-status df-tag" :class="block.record ? statusTagClass(block.record.status) : ''">
+                  {{ block.record ? `共识 ${fmt(block.record.consensus)} · ${block.record.status_label || block.record.status}` : '进行中' }}
+                </span>
+              </div>
+
+              <SpeechCard
+                v-for="turn in block.turns"
+                :key="turn.speech_id || `${block.round}-${turn.agent}`"
+                :turn="turn"
+                :spec="specOf(turn.agent)"
+                :stance-options="stanceOptions"
+                :brief="briefOf(block, turn.agent)"
+                :flash="flashSpeechId === turn.speech_id"
+                @click="onCardClick(turn)"
+              />
+
+              <div v-if="block.record" class="round-assess">
+                <span class="assess-item">综合 <b class="df-num">{{ fmt(block.record.consensus) }}</b></span>
+                <span class="assess-item">分布 <b class="df-num">{{ fmt(block.record.distribution_consensus) }}</b></span>
+                <span class="assess-item">裁判 <b class="df-num">{{ fmt(block.record.judge_consensus) }}</b></span>
+                <span class="assess-item">位移 <b class="df-num">{{ fmt(block.record.movement, 3) }}</b></span>
+                <span v-if="block.record.stance_converged !== undefined" class="assess-item">
+                  立场稳定 <b class="df-num">{{ block.record.stance_converged ? '是' : '否' }}</b>
+                </span>
+              </div>
+            </div>
+            <div v-if="!blocks.length" class="tab-empty">暂无发言记录。</div>
+          </el-tab-pane>
+
+          <el-tab-pane label="方案 S2" name="s2" lazy>
+            <div v-if="!proposals.length" class="tab-empty">本场没有记录到候选做法。</div>
+            <div v-else class="proposal-list">
+              <article v-for="(item, idx) in proposals" :key="idx" class="proposal-item">
+                <div class="proposal-head">
+                  <span class="proposal-round df-mono">R{{ item.round }}</span>
+                  <span class="proposal-name">{{ item.name || item.agent }}</span>
+                  <span v-if="item.cluster" class="df-tag">{{ item.cluster }}</span>
+                </div>
+                <p class="proposal-text">{{ item.text }}</p>
+              </article>
+            </div>
+
+            <div class="final-stance">
+              <div class="df-section-title">最终立场表</div>
+              <table class="data-table">
                 <thead>
-                  <tr>
-                    <th>角色</th>
-                    <th class="num-cell">发言</th>
-                    <th class="num-cell">输入</th>
-                    <th class="num-cell">输出</th>
-                    <th class="num-cell">合计</th>
-                    <th class="num-cell">占比</th>
-                  </tr>
+                  <tr><th>角色</th><th>立场</th><th>置信</th><th>异议权重</th></tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in tokenSummary.roles" :key="row.agent">
-                    <td>
-                      <span class="token-role-dot" :style="{ background: row.color }"></span>{{ row.name }}
-                    </td>
-                    <td class="num-cell df-num">{{ row.speeches }}</td>
-                    <td class="num-cell df-num">{{ formatInt(row.input) }}</td>
-                    <td class="num-cell df-num">{{ formatInt(row.output) }}</td>
-                    <td class="num-cell df-num">{{ formatInt(row.total) }}</td>
-                    <td class="num-cell df-num">{{ row.percent }}</td>
+                  <tr v-for="row in agentRows" :key="row.id">
+                    <td>{{ row.name }}</td>
+                    <td>{{ row.position }}</td>
+                    <td class="df-num">{{ fmt(row.confidence) }}</td>
+                    <td class="df-num">{{ fmt(row.dissent_weight) }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
+          </el-tab-pane>
 
-            <div class="token-section-title">分环节消耗</div>
-            <div class="token-breakdown">
-              <div class="token-break-row">
-                <span>角色发言（{{ tokenSummary.roleSpeeches }} 条）</span>
-                <b class="df-num">{{ formatInt(tokenSummary.roleTotal) }} tokens</b>
+          <el-tab-pane label="评估 S4" name="s4" lazy>
+            <div v-if="!scoring || !scoring.options" class="tab-empty">本场没有配置多准则评估。</div>
+            <div v-else class="scoring-wrap">
+              <div class="scoring-head">
+                <span>{{ scoring.criteria_name }}</span>
+                <span class="df-muted">一致性 {{ fmt(scoring.agreement) }}｜最容易分歧：{{ scoring.most_divisive_criterion || '—' }}</span>
               </div>
-              <div class="token-break-row">
-                <span>观察员 / 裁判评估（{{ tokenSummary.assessRounds }} 轮）</span>
-                <b class="df-num">{{ formatInt(tokenSummary.assessTotal) }} tokens</b>
-              </div>
-              <div class="token-break-row">
-                <span>系统其余环节（汇总、报告等）</span>
-                <b class="df-num">{{ formatInt(tokenSummary.systemTotal) }} tokens</b>
-              </div>
-            </div>
-            <p class="token-note df-muted">
-              分项合计与总计精确对齐；占比 = 角色合计 ÷ 本场总计。
-              <template v-if="running">会议仍在进行，数据会随每轮完成即时累计。</template>
-            </p>
-          </template>
-        </section>
-
-        <!-- 原始输出的收拢区：主视图只留会议过程 -->
-        <section class="outputs df-card">
-          <div class="df-card-head">
-            <span class="df-card-title">结构化输出</span>
-            <span class="df-muted outputs-hint">S2 方案生成 · S4 准则评估 · 报告 · S6 溯源附录</span>
-          </div>
-          <el-tabs v-model="activeTab" class="outputs-tabs">
-            <el-tab-pane label="方案生成 S2" name="s2">
-              <div v-if="!proposals.length" class="tab-empty">本场没有记录到候选做法。</div>
-              <div v-else class="proposal-list">
-                <article v-for="(item, idx) in proposals" :key="idx" class="proposal-item">
-                  <div class="proposal-head">
-                    <span class="proposal-round df-mono">R{{ item.round }}</span>
-                    <span class="proposal-name">{{ item.name || item.agent }}</span>
-                    <span v-if="item.cluster" class="df-tag">{{ item.cluster }}</span>
-                  </div>
-                  <p class="proposal-text">{{ item.text }}</p>
-                </article>
-              </div>
-
-              <div class="final-stance">
-                <div class="df-section-title">最终立场表</div>
-                <table class="data-table">
-                  <thead>
-                    <tr><th>角色</th><th>立场</th><th>置信</th><th>异议权重</th></tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in agentRows" :key="row.id">
-                      <td>{{ row.name }}</td>
-                      <td>{{ row.position }}</td>
-                      <td class="df-num">{{ fmt(row.confidence) }}</td>
-                      <td class="df-num">{{ fmt(row.dissent_weight) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </el-tab-pane>
-
-            <el-tab-pane label="准则评估 S4" name="s4">
-              <div v-if="!scoring || !scoring.options" class="tab-empty">本场没有配置多准则评估。</div>
-              <div v-else class="scoring-wrap">
-                <div class="scoring-head">
-                  <span>{{ scoring.criteria_name }}</span>
-                  <span class="df-muted">一致性 {{ fmt(scoring.agreement) }}｜最容易分歧：{{ scoring.most_divisive_criterion || '—' }}</span>
-                </div>
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>方案</th>
-                      <th v-for="crit in scoringCriteria" :key="crit">{{ crit }}</th>
-                      <th>加权分</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in scoring.options" :key="row.option">
-                      <td>{{ row.option }}</td>
-                      <td v-for="cell in row.criteria" :key="cell.criterion_id" class="df-num">
-                        {{ fmt(cell.mean) }}
-                        <span class="cell-std">±{{ fmt(cell.std) }}</span>
-                      </td>
-                      <td class="df-num">{{ fmt(row.weighted_score) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <p v-if="scoring.comparison" class="scoring-note" :class="{ warn: !scoring.comparison.aligned }">
-                  {{ scoring.comparison.note }}
-                </p>
-              </div>
-            </el-tab-pane>
-
-            <el-tab-pane label="完整报告" name="report">
-              <div class="report-body markdown-body" v-html="renderedReport"></div>
-            </el-tab-pane>
-
-            <el-tab-pane label="溯源附录 S6" name="s6">
-              <p class="appendix-hint">
-                报告里的每条论点和决策卡里的每条异议都指向下面的发言编号；点一行即可回到左侧对应发言。
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>方案</th>
+                    <th v-for="crit in scoringCriteria" :key="crit">{{ crit }}</th>
+                    <th>加权分</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in scoring.options" :key="row.option">
+                    <td>{{ row.option }}</td>
+                    <td v-for="cell in row.criteria" :key="cell.criterion_id" class="df-num">
+                      {{ fmt(cell.mean) }}
+                      <span class="cell-std">±{{ fmt(cell.std) }}</span>
+                    </td>
+                    <td class="df-num">{{ fmt(row.weighted_score) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+              <p v-if="scoring.comparison" class="scoring-note" :class="{ warn: !scoring.comparison.aligned }">
+                {{ scoring.comparison.note }}
               </p>
-              <div v-if="!speechRows.length" class="tab-empty">本场没有可溯源的发言编号。</div>
-              <button
-                v-for="row in speechRows"
-                :key="row.speech_id"
-                class="appendix-row"
-                type="button"
-                @click="jumpToSpeech(row)"
-              >
-                <span class="df-mono appendix-id">{{ row.speech_id }}</span>
-                <span class="appendix-round">{{ row.round === 0 ? '开场轮' : `第 ${row.round} 轮` }}</span>
-                <span class="appendix-name">{{ row.name }}</span>
-                <span class="appendix-jump">跳到原话 →</span>
-              </button>
-            </el-tab-pane>
-          </el-tabs>
-        </section>
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="报告" name="report" lazy>
+            <div class="report-body markdown-body" v-html="renderedReport"></div>
+          </el-tab-pane>
+
+          <el-tab-pane label="溯源 S6" name="s6" lazy>
+            <p class="appendix-hint">
+              报告里的每条论点和决策卡里的每条异议都指向下面的发言编号；点一行即可跳转到「发言流」中对应发言并高亮。
+            </p>
+            <div v-if="!speechRows.length" class="tab-empty">本场没有可溯源的发言编号。</div>
+            <button
+              v-for="row in speechRows"
+              :key="row.speech_id"
+              class="appendix-row"
+              type="button"
+              @click="jumpToSpeech(row)"
+            >
+              <span class="df-mono appendix-id">{{ row.speech_id }}</span>
+              <span class="appendix-round">{{ row.round === 0 ? '开场轮' : `第 ${row.round} 轮` }}</span>
+              <span class="appendix-name">{{ row.name }}</span>
+              <span class="appendix-jump">跳到原话 →</span>
+            </button>
+          </el-tab-pane>
+
+          <el-tab-pane label="战报图表" name="charts" lazy>
+            <div class="charts-tab">
+              <OutcomeSummaryCard v-if="hasOutcome" :facts="facts" :rounds="allRounds" />
+              <div class="charts-grid">
+                <section class="df-card chart-panel">
+                  <div class="df-card-head">
+                    <span class="df-card-title">共识走势</span>
+                    <button class="df-btn df-btn-sm df-btn-ghost" type="button" @click="exportConsensus">导出</button>
+                  </div>
+                  <div class="panel-body">
+                    <ConsensusChart ref="consensusRef" :rounds="allRounds" :threshold="threshold" :height="236" />
+                  </div>
+                </section>
+
+                <section class="df-card chart-panel">
+                  <div class="df-card-head">
+                    <span class="df-card-title">立场分布</span>
+                    <button class="df-btn df-btn-sm df-btn-ghost" type="button" @click="exportStance">导出</button>
+                  </div>
+                  <div class="panel-body">
+                    <StanceBarChart
+                      ref="stanceRef"
+                      :rounds="allRounds"
+                      :stance-options="stanceOptions"
+                      :agents="agents"
+                      :height="208"
+                    />
+                  </div>
+                </section>
+              </div>
+              <DecisionCard :facts="facts" @jump="jumpToSpeech" />
+            </div>
+          </el-tab-pane>
+
+          <el-tab-pane label="Token" name="token" lazy>
+            <div class="token-tab">
+              <section class="token-card df-card">
+                <div class="df-card-head">
+                  <span class="df-card-title">本次对话 Token 详细计量</span>
+                  <span class="df-tag" :class="running ? 'df-tag-primary' : ''">{{ running ? '进行中实时累计' : '本场统计' }}</span>
+                </div>
+
+                <div class="token-total-row">
+                  <div class="token-total-main">
+                    <span class="token-total-label">此对话共使用</span>
+                    <strong class="token-total-value df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.total) : '—' }}</strong>
+                    <span class="token-total-unit">tokens</span>
+                  </div>
+                  <div class="token-total-sub">
+                    <span>总输入 <b class="df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.input) : '—' }}</b></span>
+                    <span>总输出 <b class="df-num">{{ tokenSummary.hasData ? formatInt(tokenSummary.output) : '—' }}</b></span>
+                  </div>
+                </div>
+
+                <p v-if="!tokenSummary.hasData" class="token-empty df-muted">
+                  旧存档未记录 Token 用量，或本场尚未产生模型调用。
+                </p>
+                <template v-else>
+                  <div class="token-section-title">分角色发言消耗</div>
+                  <div class="token-table-wrap">
+                    <table class="data-table token-table">
+                      <thead>
+                        <tr>
+                          <th>角色</th>
+                          <th class="num-cell">发言</th>
+                          <th class="num-cell">输入</th>
+                          <th class="num-cell">输出</th>
+                          <th class="num-cell">合计</th>
+                          <th class="num-cell">占比</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="row in tokenSummary.roles" :key="row.agent">
+                          <td>
+                            <span class="token-role-dot" :style="{ background: row.color }"></span>{{ row.name }}
+                          </td>
+                          <td class="num-cell df-num">{{ row.speeches }}</td>
+                          <td class="num-cell df-num">{{ formatInt(row.input) }}</td>
+                          <td class="num-cell df-num">{{ formatInt(row.output) }}</td>
+                          <td class="num-cell df-num">{{ formatInt(row.total) }}</td>
+                          <td class="num-cell df-num">{{ row.percent }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="token-section-title">分环节消耗</div>
+                  <div class="token-breakdown">
+                    <div class="token-break-row">
+                      <span>角色发言（{{ tokenSummary.roleSpeeches }} 条）</span>
+                      <b class="df-num">{{ formatInt(tokenSummary.roleTotal) }} tokens</b>
+                    </div>
+                    <div class="token-break-row">
+                      <span>观察员 / 裁判评估（{{ tokenSummary.assessRounds }} 轮）</span>
+                      <b class="df-num">{{ formatInt(tokenSummary.assessTotal) }} tokens</b>
+                    </div>
+                    <div class="token-break-row">
+                      <span>系统其余环节（汇总、报告等）</span>
+                      <b class="df-num">{{ formatInt(tokenSummary.systemTotal) }} tokens</b>
+                    </div>
+                  </div>
+                  <p class="token-note df-muted">
+                    分项合计与总计精确对齐；占比 = 角色合计 ÷ 本场总计。
+                    <template v-if="running">会议仍在进行，数据会随每轮完成即时累计。</template>
+                  </p>
+                </template>
+              </section>
+            </div>
+          </el-tab-pane>
+        </el-tabs>
       </section>
-
-      <!-- 右列：分析面板（滚动时吸顶） -->
-      <aside class="side-col">
-        <div class="side-sticky">
-          <section class="df-card panel">
-            <div class="df-card-head">
-              <span class="df-card-title">共识走势</span>
-              <button class="df-btn df-btn-sm df-btn-ghost" type="button" @click="exportConsensus">导出</button>
-            </div>
-            <div class="panel-body">
-              <ConsensusChart ref="consensusRef" :rounds="allRounds" :threshold="threshold" :height="236" />
-            </div>
-          </section>
-
-          <section class="df-card panel">
-            <div class="df-card-head">
-              <span class="df-card-title">立场分布</span>
-              <button class="df-btn df-btn-sm df-btn-ghost" type="button" @click="exportStance">导出</button>
-            </div>
-            <div class="panel-body">
-              <StanceBarChart
-                ref="stanceRef"
-                :rounds="allRounds"
-                :stance-options="stanceOptions"
-                :agents="agents"
-                :height="208"
-              />
-            </div>
-          </section>
-
-          <DecisionCard :facts="facts" @jump="jumpToSpeech" />
-        </div>
-      </aside>
     </div>
   </div>
 </template>
@@ -344,6 +461,8 @@ import { ElMessage } from 'element-plus'
 import { marked } from 'marked'
 import { fetchRun, streamMeeting } from '../api'
 import { getLocalRun, saveLocalRun } from '../utils/clientStorage'
+import { buildBattleModel } from '../utils/battle'
+import BattleArena from '../components/BattleArena.vue'
 import ConsensusChart from '../components/ConsensusChart.vue'
 import StanceBarChart from '../components/StanceBarChart.vue'
 import SpeechCard from '../components/SpeechCard.vue'
@@ -365,10 +484,11 @@ const liveMode = ref(null)
 const liveRounds = ref([])
 const liveTurns = ref({})
 const liveScoring = ref(null)
-const activeTab = ref('s2')
+const activeTab = ref('speeches')
 const flashSpeechId = ref('')
 const liveStage = ref(null)
-const timelineEl = ref(null)
+const battleRef = ref(null)
+const activeFrame = ref(null)
 const consensusRef = ref(null)
 const stanceRef = ref(null)
 
@@ -427,6 +547,17 @@ const stanceOptions = computed(() => {
   if (live.length) return live
   return config.value.stance_options || []
 })
+// 选项标签：存档优先取 config.options；实时流阶段 config 尚未到位，用发起 payload / meeting_start 兜底。
+const meetingOptions = computed(() => {
+  const source = config.value.options || livePayload.value?.options || liveMode.value?.options || []
+  if (!Array.isArray(source)) return []
+  return source
+    .map((item) => {
+      if (typeof item === 'string') return item
+      return String(item?.label ?? item?.name ?? item ?? '')
+    })
+    .filter(Boolean)
+})
 
 const viewTitle = computed(() => config.value.topic || liveMode.value?.topic || '会议进行中')
 const modeLabel = computed(() => {
@@ -449,7 +580,7 @@ function liveStageTextValue() {
 }
 function liveStageValue() {
   const round = currentRound.value
-  return round === 0 ? '开场轮评估中…' : `第 ${round} 轮讨论中…`
+  return round === 0 ? '开场轮评估中…' : `第 ${round + 1} 轮讨论中…`
 }
 const statusLabel = computed(() => facts.value.status_label || '会议结束')
 const statusColor = computed(() => {
@@ -480,7 +611,7 @@ const currentRound = computed(() => {
 })
 
 const maxRounds = computed(() => config.value.max_rounds || facts.value.max_rounds || '—')
-const roundText = computed(() => `R${currentRound.value} / ${maxRounds.value}`)
+const roundText = computed(() => `R${currentRound.value + 1} / ${maxRounds.value}`)
 
 const threshold = computed(() => {
   const value = config.value.consensus_threshold ?? facts.value.threshold
@@ -617,6 +748,60 @@ const blocks = computed(() => {
     .map(([round, turns]) => ({ round, turns, record: records.get(round) || null }))
 })
 
+// 指挥台需要知道每一击到 speech_id 的映射（用于「跳到最近异议」）；
+// BattleArena 内部也会用同一份引擎，这里只算轻量索引。
+const battleFrames = computed(() =>
+  buildBattleModel({
+    blocks: blocks.value,
+    agents: agents.value,
+    options: meetingOptions.value,
+    config: config.value,
+    facts: facts.value,
+    running: running.value,
+  }).frames,
+)
+const frameIndexBySpeech = computed(() => {
+  const map = new Map()
+  for (const frame of battleFrames.value) {
+    if (frame.speechId) map.set(frame.speechId, frame.index)
+  }
+  return map
+})
+
+const decision = computed(() => facts.value.decision || null)
+const decisionConditions = computed(() => (
+  Array.isArray(decision.value?.conditions) ? decision.value.conditions : []
+))
+const decisionOverturn = computed(() => (
+  Array.isArray(decision.value?.overturn) ? decision.value.overturn : []
+))
+const guardrailRationale = computed(() => (
+  Array.isArray(decision.value?.rationale) ? decision.value.rationale : []
+))
+const decisionDissent = computed(() => {
+  const raw = Array.isArray(decision.value?.dissent) ? decision.value.dissent : []
+  return raw.filter((item) => item && item.speech_id)
+})
+const decisionVerdictLabel = computed(() => decision.value?.label || '未生成')
+const guardrailTagClass = computed(() => {
+  const tone = decision.value?.tone
+  if (tone === 'go') return 'df-tag-success'
+  if (tone === 'hold') return 'df-tag-warning'
+  if (tone === 'stop') return 'df-tag-danger'
+  return ''
+})
+const nextDissent = computed(() => {
+  const current = activeFrame.value?.index ?? 0
+  const candidates = decisionDissent.value
+    .map((item) => ({
+      ...item,
+      frameIndex: frameIndexBySpeech.value.get(String(item.speech_id || '')),
+    }))
+    .filter((item) => item.frameIndex !== undefined && item.frameIndex >= current)
+    .sort((a, b) => a.frameIndex - b.frameIndex)
+  return candidates[0] || null
+})
+
 const propsalsSource = computed(() => facts.value.proposals || [])
 
 const proposals = computed(() => propsalsSource.value)
@@ -673,11 +858,13 @@ function onCardClick(turn) {
 }
 
 function jumpToSpeech(row) {
-  const speechId = row?.speech_id
+  const speechId = typeof row === 'string' ? row : row?.speech_id
   if (!speechId) return
+  battleRef.value?.focusSpeech(speechId)
+  activeTab.value = 'speeches'
   flashSpeechId.value = speechId
   if (flashTimer) clearTimeout(flashTimer)
-  flashTimer = setTimeout(() => { flashSpeechId.value = '' }, 1600)
+  flashTimer = setTimeout(() => { flashSpeechId.value = '' }, 1900)
   let tries = 0
   const scroll = () => {
     const el = document.getElementById(speechId)
@@ -685,10 +872,15 @@ function jumpToSpeech(row) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return
     }
-    if (tries++ < 8) setTimeout(scroll, 60)
+    if (tries++ < 12) setTimeout(scroll, 80)
     else ElMessage.info('这条原话不在当前记录里（可能是旧存档）')
   }
   nextTick(scroll)
+}
+
+function jumpToDissent() {
+  if (!nextDissent.value) return
+  jumpToSpeech(nextDissent.value)
 }
 
 function exportConsensus() {
@@ -806,7 +998,9 @@ function applyLoadedRun(data) {
     usage: data.usage || {},
     facts: data.facts || {},
   }
-  activeTab.value = 's2'
+  activeTab.value = 'speeches'
+  activeFrame.value = null
+  flashSpeechId.value = ''
 }
 
 function startStream(payload) {
@@ -824,6 +1018,8 @@ function startStream(payload) {
   liveMode.value = null
   liveStage.value = null
   finalState.value = null
+  activeTab.value = 'speeches'
+  activeFrame.value = null
   clockTimer = setInterval(() => { nowTs.value = Date.now() }, 1000)
   controller = streamMeeting(payload, {
     onEvent: handleEvent,
@@ -862,13 +1058,10 @@ async function loadRun(runId) {
   }
 }
 
-// 运行中把时间线滚到最新一条发言：用户盯的是"现在说到哪了"。
+// 运行中把页面滚到最新发言已由对战舞台的「实时跟随」承担；这里只负责清理旧状态。
 watch(liveTurns, () => {
   if (!running.value) return
-  nextTick(() => {
-    if (timelineEl.value) timelineEl.value.scrollTop = timelineEl.value.scrollHeight
-  })
-}, { deep: true })
+})
 
 onMounted(async () => {
   const payload = sessionStorage.getItem('meeting_payload')
@@ -924,10 +1117,11 @@ onUnmounted(() => {
 }
 .meta-dot { color: var(--df-text-muted); }
 
-.head-kpi { display: flex; align-items: center; gap: 18px; flex: none; }
+.head-kpi { display: flex; align-items: center; gap: 16px; flex: none; }
 .kpi { text-align: right; }
 .kpi-label { font-size: 10.5px; color: var(--df-text-muted); margin-bottom: 2px; }
 .kpi-value { font-size: 14px; font-weight: 600; color: var(--df-text); white-space: nowrap; }
+.kpi-strike-value { color: var(--df-cyan); }
 
 /* ---------- 错误提示 / 本地副本 ---------- */
 .error-banner {
@@ -937,27 +1131,26 @@ onUnmounted(() => {
   gap: 14px;
   margin: -2px 0 12px;
   padding: 11px 14px;
-  border: 1px solid #FCA5A5;
-  border-left: 3px solid #DC2626;
+  border: 1px solid var(--df-danger-border);
+  border-left: 3px solid var(--df-danger);
   border-radius: var(--df-radius-sm);
-  background: #FEF2F2;
-  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.06);
+  background: var(--df-danger-soft);
 }
 .error-copy { min-width: 0; flex: 1 1 auto; }
-.error-title { margin-bottom: 3px; font-size: 12.5px; font-weight: 700; color: #B91C1C; }
-.error-text { margin: 0; font-size: 12px; line-height: 1.6; color: #991B1B; overflow-wrap: anywhere; }
+.error-title { margin-bottom: 3px; font-size: 12.5px; font-weight: 700; color: var(--df-danger-ink); }
+.error-text { margin: 0; font-size: 12px; line-height: 1.6; color: #FDA4AF; overflow-wrap: anywhere; }
 .error-actions { flex: none; display: flex; gap: 6px; flex-wrap: wrap; }
 .local-mode-hint {
   margin: -2px 0 12px;
   padding: 6px 11px;
-  border: 1px solid #FDE68A;
+  border: 1px solid var(--df-warning-border);
   border-radius: var(--df-radius-sm);
-  background: #FFFBEB;
-  color: #92400E;
+  background: var(--df-warning-soft);
+  color: var(--df-warning-ink);
   font-size: 11.5px;
   line-height: 1.5;
 }
-.local-tag { border-color: #FDE68A; background: #FFFBEB; color: #B45309; }
+.local-tag { border-color: var(--df-warning-border); background: var(--df-warning-soft); color: var(--df-warning-ink); }
 
 /* ---------- 校准条件微条 ---------- */
 .calibration-strip {
@@ -982,7 +1175,7 @@ onUnmounted(() => {
   cursor: pointer;
   transition: background 0.15s ease;
 }
-.calibration-toggle:hover { background: #F1F5F9; }
+.calibration-toggle:hover { background: var(--df-surface-raised); }
 .cal-mini-label {
   flex: none;
   font-size: 10.5px;
@@ -1037,7 +1230,8 @@ onUnmounted(() => {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.cal-side { flex: none; color: #1D4ED8; font-weight: 600; }
+.cal-side { flex: none; color: var(--df-cyan); font-weight: 600; }
+
 .cal-index {
   display: inline-flex;
   align-items: center;
@@ -1047,24 +1241,273 @@ onUnmounted(() => {
   height: 15px;
   border-radius: 50%;
   background: var(--df-primary-soft);
-  color: #1D4ED8;
+  color: var(--df-cyan);
   font-family: var(--df-mono);
   font-size: 9.5px;
 }
 .cal-text { overflow-wrap: anywhere; }
 
-/* ---------- 两栏 ---------- */
-.meeting-grid {
+/* ---------- 主体布局 ---------- */
+.meeting-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ---------- 人类指挥官 + 终局护栏 ---------- */
+.command-deck {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(380px, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  gap: 12px;
   align-items: start;
 }
 
-.timeline-col { min-width: 0; max-height: calc(100vh - 96px); overflow-y: auto; padding-right: 4px; }
-.timeline-col::-webkit-scrollbar { width: 6px; }
+.command-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+  min-width: 0;
+}
 
+.command-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.command-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.deck-kicker {
+  font-size: 9px;
+  line-height: 1.4;
+  letter-spacing: 0.2em;
+  color: var(--df-text-dim);
+}
+
+.deck-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--df-text-strong);
+}
+
+.command-speaker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 7px;
+  font-size: 11.5px;
+  color: var(--df-text-secondary);
+}
+
+.command-speaker b {
+  font-size: 12px;
+  color: var(--df-text-strong);
+}
+
+.speaker-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.command-role {
+  color: var(--df-text-muted);
+  font-size: 11px;
+}
+
+.skill-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--df-border);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.skill-amber { border-color: rgba(245, 158, 11, 0.4); background: var(--df-amber-soft); color: #FCD34D; }
+.skill-crimson { border-color: rgba(244, 63, 94, 0.4); background: var(--df-crimson-soft); color: #FDA4AF; }
+.skill-emerald { border-color: rgba(16, 185, 129, 0.4); background: var(--df-emerald-soft); color: #6EE7B7; }
+.skill-cyan { border-color: var(--df-primary-border); background: var(--df-cyan-soft); color: var(--df-cyan); }
+.skill-violet { border-color: rgba(168, 85, 247, 0.4); background: var(--df-violet-soft); color: #D8B4FE; }
+
+.command-stance {
+  margin-left: auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--df-text-soft);
+}
+
+.command-quote {
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--df-border);
+  border-left: 3px solid var(--df-cyan);
+  border-radius: 8px;
+  background: rgba(11, 17, 32, 0.72);
+  color: var(--df-text-soft);
+  font-size: 12.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.command-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 10.5px;
+  color: var(--df-text-dim);
+}
+
+.command-delta { font-weight: 700; }
+.command-delta.delta-up { color: #34D399; }
+.command-delta.delta-down { color: #FB7185; }
+.command-delta.delta-flat { color: var(--df-text-muted); }
+
+.command-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.command-actions .df-btn { height: 26px; padding: 0 9px; font-size: 11px; }
+
+.command-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.guardrail-card { min-width: 0; }
+
+.guardrail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+}
+
+.guardrail-headline {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--df-text-secondary);
+}
+
+.guardrail-details summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--df-cyan);
+}
+
+.guardrail-details summary:focus-visible {
+  outline: 2px solid var(--df-cyan);
+  outline-offset: 2px;
+}
+
+.guardrail-details[open] summary { margin-bottom: 4px; }
+
+.guardrail-reasons {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--df-text-muted);
+}
+
+.guardrail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.guardrail-label {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--df-text-dim);
+}
+
+.guardrail-list {
+  margin: 0;
+  padding-left: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--df-text-soft);
+}
+
+.guardrail-dissent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.guardrail-dissent-label {
+  width: 100%;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--df-text-dim);
+}
+
+.dissent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border: 1px solid var(--df-border);
+  border-radius: 6px;
+  background: var(--df-surface-subtle);
+  color: var(--df-text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.dissent-chip:hover {
+  border-color: var(--df-primary-border);
+  background: var(--df-primary-soft);
+  color: var(--df-text);
+}
+
+.dissent-name { color: var(--df-text-strong); }
+.dissent-id { color: var(--df-cyan); font-size: 9.5px; }
+
+.guardrail-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+/* ---------- 发言流 / 轮次评估 ---------- */
 .round-block { margin-bottom: 18px; }
+.round-block:last-child { margin-bottom: 0; }
 
 .round-divider { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .round-chip {
@@ -1087,32 +1530,21 @@ onUnmounted(() => {
   gap: 12px;
   padding: 6px 10px;
   border-radius: 7px;
-  background: var(--df-surface);
+  background: var(--df-surface-subtle);
   border: 1px solid var(--df-border);
   font-size: 11px;
   color: var(--df-text-secondary);
 }
 .assess-item b { color: var(--df-text); font-weight: 600; }
 
-/* ---------- 右列 ---------- */
-.side-col { min-width: 0; }
-.side-sticky {
-  position: sticky;
-  top: 72px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-height: calc(100vh - 88px);
-  overflow-y: auto;
-  padding-bottom: 4px;
-}
 .panel-body { padding: 10px 12px 12px; }
 
 /* ---------- 本次对话 Token 计量 ---------- */
+.token-tab { padding-top: 2px; }
 .token-card {
-  margin-top: 4px;
-  margin-bottom: 18px;
+  margin: 0;
   padding-bottom: 12px;
+  box-shadow: none;
 }
 .token-total-row {
   display: flex;
@@ -1120,7 +1552,7 @@ onUnmounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 16px;
-  padding: 2px 14px 12px;
+  padding: 12px 14px 12px;
 }
 .token-total-main {
   display: flex;
@@ -1192,11 +1624,19 @@ onUnmounted(() => {
   line-height: 1.65;
 }
 
-/* ---------- 结构化输出 ---------- */
-.outputs { margin-top: 6px; }
+/* ---------- 结构化输出 / 存档 ---------- */
+.archive-card { margin-top: 0; }
+.outputs { min-width: 0; }
 .outputs-hint { font-size: 10.5px; }
 .outputs-tabs { padding: 0 14px 12px; }
 .outputs-tabs :deep(.el-tabs__header) { margin-bottom: 10px; }
+.tab-hint {
+  margin: 0 0 12px;
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--df-text-muted);
+}
+.tab-hint b { color: var(--df-cyan); font-weight: 600; }
 .tab-empty { font-size: 12px; color: var(--df-text-muted); padding: 6px 0 10px; }
 
 .proposal-list { margin-bottom: 16px; }
@@ -1245,7 +1685,7 @@ onUnmounted(() => {
   background: var(--df-surface-subtle);
   border: 1px solid var(--df-border);
 }
-.scoring-note.warn { background: var(--df-warning-soft); border-color: #FDE68A; color: #92400E; }
+.scoring-note.warn { background: var(--df-warning-soft); border-color: var(--df-warning-border); color: var(--df-warning-ink); }
 
 .report-body { max-height: 620px; overflow-y: auto; font-size: 12.5px; line-height: 1.75; }
 .report-body :deep(h1) { font-size: 16px; margin: 12px 0 8px; }
@@ -1277,6 +1717,20 @@ onUnmounted(() => {
 .appendix-name { color: var(--df-text); font-weight: 500; }
 .appendix-jump { margin-left: auto; font-size: 10.5px; color: var(--df-text-muted); }
 
+/* ---------- 战报图表 ---------- */
+.charts-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.charts-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.chart-panel { min-width: 0; box-shadow: none; }
+
 /* ---------- 空态 ---------- */
 .loading-hint { padding: 40px; text-align: center; color: var(--df-text-muted); font-size: 13px; }
 .empty-state { padding: 48px 24px; text-align: center; }
@@ -1285,11 +1739,15 @@ onUnmounted(() => {
 
 @media (max-width: 1024px) {
   .meeting-head { flex-direction: column; }
-  .head-kpi { width: 100%; justify-content: space-between; }
+  .head-kpi {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+  }
   .kpi { text-align: left; }
-  .meeting-grid { grid-template-columns: minmax(0, 1fr); }
-  .timeline-col { max-height: none; overflow: visible; }
-  .side-sticky { position: static; max-height: none; overflow: visible; }
+  .command-deck { grid-template-columns: minmax(0, 1fr); }
+  .charts-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 640px) {
@@ -1299,7 +1757,23 @@ onUnmounted(() => {
   .cal-preview { flex-basis: 100%; order: 5; white-space: normal; }
   .cal-block { flex-direction: column; gap: 4px; }
   .cal-block-label { width: auto; padding-top: 0; }
-  .token-total-row { align-items: flex-start; padding-bottom: 8px; }
+  .head-kpi {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px 10px;
+    align-items: start;
+  }
+  .head-kpi .df-btn { width: 100%; }
+  .kpi-label { font-size: 10px; }
+  .kpi-value { font-size: 13px; }
+  .meeting-body { gap: 10px; }
+  .command-card { padding: 10px; gap: 8px; }
+  .command-stance { margin-left: 0; flex-basis: 100%; }
+  .guardrail-body { padding: 9px 10px 10px; }
+  .outputs-tabs { padding: 0 8px 10px; }
+  .outputs-tabs :deep(.el-tabs__item) { font-size: 12px; padding: 0 8px; }
+  .tab-hint { font-size: 11px; }
+  .token-total-row { align-items: flex-start; padding: 9px 10px 8px; }
   .token-total-value { font-size: 21px; }
   .token-total-sub { flex-direction: column; align-items: flex-start; gap: 2px; }
   .token-break-row { font-size: 11.5px; }
@@ -1309,6 +1783,7 @@ onUnmounted(() => {
   .token-table th, .token-table td { padding: 5px 4px; }
   .token-table th { font-size: 10.5px; white-space: nowrap; }
   .token-role-dot { margin-right: 4px; }
+  .guardrail-list { font-size: 11px; }
+  .guardrail-headline { font-size: 11.5px; }
 }
 </style>
-

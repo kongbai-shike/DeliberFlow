@@ -58,7 +58,7 @@ const viewMode = ref('role')
 const followLatest = ref(true)
 const pickedRound = ref(null)
 
-const STANCE_COLORS = ['#2563EB', '#059669', '#D97706', '#7C3AED', '#0D9488', '#DB2777', '#0284C7', '#EA580C']
+const STANCE_COLORS = ['#38BDF8', '#10B981', '#F59E0B', '#A855F7', '#2DD4BF', '#F472B6', '#60A5FA', '#FB923C']
 
 function isObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -314,7 +314,7 @@ function renderRole(instance) {
   }
 
   const barRows = [
-    { key: '__team__', label: '团队均值', color: '#2563EB', values: teamValues },
+    { key: '__team__', label: '团队均值', color: '#3B82F6', values: teamValues },
     ...rows.map((row) => {
       const dist = isObject(agentStances[row.key]) ? agentStances[row.key] : {}
       return { ...row, values: defs.map((def) => toNumber(dist[def.id]) ?? 0) }
@@ -341,7 +341,7 @@ function renderRole(instance) {
       label: {
         show: true,
         position: 'inside',
-        color: '#FFFFFF',
+        color: '#04121F',
         fontSize: 10,
         fontWeight: 600,
         formatter: (params) => {
@@ -360,12 +360,13 @@ function renderRole(instance) {
     tooltip: {
       trigger: 'axis',
       confine: true,
-      backgroundColor: 'rgba(255,255,255,0.97)',
-      borderColor: '#E2E8F0',
+      backgroundColor: '#0B1120',
+      borderColor: 'rgba(148, 163, 184, 0.3)',
       borderWidth: 1,
       padding: [9, 11],
-      textStyle: { color: '#334155', fontSize: 11.5 },
-      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(37, 99, 235, 0.06)' } },
+      textStyle: { color: '#E5EDF7', fontSize: 11.5 },
+      extraCssText: 'box-shadow: 0 10px 28px rgba(0,0,0,0.55); border-radius: 8px;',
+      axisPointer: { type: 'shadow', shadowStyle: { color: 'rgba(56, 189, 248, 0.08)' } },
       formatter: (params) => {
         const items = Array.isArray(params) ? params : [params]
         const index = items[0]?.dataIndex ?? 0
@@ -374,10 +375,10 @@ function renderRole(instance) {
         const lines = items.map((item) => {
           const full = fullLabelBySeries.get(item.seriesName) || item.seriesName
           const value = Number(item.value)
-          return `${item.marker}${full} <b style="color:#0F172A">${Number.isFinite(value) ? formatPercent(value, 1) : '—'}</b>`
+          return `${item.marker}${full} <b style="color:#E5EDF7">${Number.isFinite(value) ? formatPercent(value, 1) : '—'}</b>`
         }).join('<br/>')
-        return `<div style="min-width:168px;font-size:11.5px;line-height:1.75">
-          <div style="font-weight:700;color:#0F172A;margin-bottom:4px">${row.label}${index === 0 ? '（团队均值）' : ''}</div>
+        return `<div style="min-width:168px;font-size:11.5px;line-height:1.75;color:#C7D2E0">
+          <div style="font-weight:700;color:#E5EDF7;margin-bottom:4px">${row.label}${index === 0 ? '（团队均值）' : ''}</div>
           ${lines}
         </div>`
       },
@@ -391,9 +392,9 @@ function renderRole(instance) {
       itemWidth: 9,
       itemHeight: 9,
       itemGap: 10,
-      textStyle: { color: '#475569', fontSize: 10.5 },
-      pageIconColor: '#2563EB',
-      pageIconInactiveColor: '#CBD5E1',
+      textStyle: { color: '#94A3B8', fontSize: 10.5 },
+      pageIconColor: '#38BDF8',
+      pageIconInactiveColor: '#475569',
       pageTextStyle: { color: '#94A3B8', fontSize: 9.5 },
     },
     grid: { left: 4, right: 16, top: 8, bottom: 38, containLabel: true },
@@ -402,7 +403,7 @@ function renderRole(instance) {
       min: 0,
       max: 1,
       show: false,
-      splitLine: { lineStyle: { color: '#F1F5F9' } },
+      splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.12)' } },
     },
     yAxis: {
       type: 'category',
@@ -410,7 +411,7 @@ function renderRole(instance) {
       data: categories,
       axisTick: { show: false },
       axisLine: { show: false },
-      axisLabel: { color: '#475569', fontSize: 11, interval: 0, margin: 10 },
+      axisLabel: { color: '#A7B4C8', fontSize: 11, interval: 0, margin: 10 },
     },
     series,
   }
@@ -434,7 +435,7 @@ function renderEvolution(instance, data) {
     z: 3,
     data: item.values,
     lineStyle: { width: 2.2, color: item.color },
-    itemStyle: { color: item.color, borderColor: '#FFFFFF', borderWidth: 1.5 },
+    itemStyle: { color: item.color, borderColor: '#0B1120', borderWidth: 1.5 },
     areaStyle: {
       color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
         { offset: 0, color: `${item.color}22` },
@@ -451,12 +452,13 @@ function renderEvolution(instance, data) {
     tooltip: {
       trigger: 'axis',
       confine: true,
-      backgroundColor: 'rgba(255,255,255,0.97)',
-      borderColor: '#E2E8F0',
+      backgroundColor: '#0B1120',
+      borderColor: 'rgba(148, 163, 184, 0.3)',
       borderWidth: 1,
       padding: [9, 11],
-      textStyle: { color: '#334155', fontSize: 11.5 },
-      axisPointer: { type: 'line', lineStyle: { color: '#CBD5E1', type: 'dashed', width: 1 } },
+      textStyle: { color: '#E5EDF7', fontSize: 11.5 },
+      extraCssText: 'box-shadow: 0 10px 28px rgba(0,0,0,0.55); border-radius: 8px;',
+      axisPointer: { type: 'line', lineStyle: { color: '#475569', type: 'dashed', width: 1 } },
       formatter: (params) => {
         const items = Array.isArray(params) ? params : [params]
         const index = items[0]?.dataIndex ?? 0
@@ -464,10 +466,10 @@ function renderEvolution(instance, data) {
         const lines = items.map((item) => {
           const full = fullNameBySeries.get(item.seriesName) || item.seriesName
           const value = toNumber(item.value)
-          return `${item.marker}${full} <b style="color:#0F172A">${formatPercent(value, 1)}</b>`
+          return `${item.marker}${full} <b style="color:#E5EDF7">${formatPercent(value, 1)}</b>`
         }).join('<br/>')
-        return `<div style="min-width:172px;font-size:11.5px;line-height:1.75">
-          <div style="font-weight:700;color:#0F172A;margin-bottom:4px">${head}</div>
+        return `<div style="min-width:172px;font-size:11.5px;line-height:1.75;color:#C7D2E0">
+          <div style="font-weight:700;color:#E5EDF7;margin-bottom:4px">${head}</div>
           ${lines}
         </div>`
       },
@@ -481,9 +483,9 @@ function renderEvolution(instance, data) {
       itemWidth: 9,
       itemHeight: 9,
       itemGap: 10,
-      textStyle: { color: '#475569', fontSize: 10.5 },
-      pageIconColor: '#2563EB',
-      pageIconInactiveColor: '#CBD5E1',
+      textStyle: { color: '#94A3B8', fontSize: 10.5 },
+      pageIconColor: '#38BDF8',
+      pageIconInactiveColor: '#475569',
       pageTextStyle: { color: '#94A3B8', fontSize: 9.5 },
     },
     grid: { left: 42, right: 18, top: 14, bottom: 48, containLabel: false },
@@ -491,7 +493,7 @@ function renderEvolution(instance, data) {
       type: 'category',
       boundaryGap: single,
       data: data.labels,
-      axisLine: { lineStyle: { color: '#E2E8F0' } },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.28)' } },
       axisTick: { show: false },
       axisLabel: { color: '#64748B', fontSize: 10, interval: 'auto', hideOverlap: true },
     },
@@ -502,8 +504,8 @@ function renderEvolution(instance, data) {
       interval: 0.2,
       axisLine: { show: false },
       axisTick: { show: false },
-      splitLine: { lineStyle: { color: '#F1F5F9' } },
-      axisLabel: { color: '#94A3B8', fontSize: 9.5, formatter: (v) => `${Math.round(v * 100)}%` },
+      splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.12)' } },
+      axisLabel: { color: '#64748B', fontSize: 9.5, formatter: (v) => `${Math.round(v * 100)}%` },
     },
     series,
   }
@@ -531,7 +533,7 @@ function render() {
 function exportPng(filename = (viewMode.value === 'evolution' ? '立场演变.png' : '立场分布.png')) {
   const instance = ensureChart()
   if (!instance) return
-  const url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' })
+  const url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#070B14' })
   const link = document.createElement('a')
   link.href = url
   link.download = filename
@@ -578,9 +580,9 @@ defineExpose({ exportPng })
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--df-border, #E2E8F0);
+  border: 1px solid var(--df-border, rgba(148, 163, 184, 0.2));
   border-radius: 8px;
-  background: var(--df-bg, #F8FAFC);
+  background: var(--df-surface-subtle, #0B1120);
 }
 
 .stance-mode {
@@ -588,7 +590,7 @@ defineExpose({ exportPng })
   border-radius: 6px;
   padding: 4px 10px;
   background: transparent;
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-family: inherit;
   font-size: 11px;
   line-height: 1.4;
@@ -597,14 +599,14 @@ defineExpose({ exportPng })
 }
 
 .stance-mode:hover {
-  color: var(--df-primary, #2563EB);
+  color: var(--df-primary-ink, #7DD3FC);
 }
 
 .stance-mode.active {
-  background: var(--df-surface, #FFFFFF);
-  color: var(--df-primary, #2563EB);
+  background: var(--df-surface-raised, #16233A);
+  color: var(--df-primary-ink, #7DD3FC);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .stance-rounds {
@@ -615,11 +617,11 @@ defineExpose({ exportPng })
 }
 
 .stance-round {
-  border: 1px solid var(--df-border, #E2E8F0);
+  border: 1px solid var(--df-border, rgba(148, 163, 184, 0.2));
   border-radius: 999px;
   padding: 2px 8px;
-  background: var(--df-surface, #FFFFFF);
-  color: var(--df-text-secondary, #475569);
+  background: var(--df-surface-subtle, #0B1120);
+  color: var(--df-text-secondary, #A7B4C8);
   font-family: inherit;
   font-size: 10.5px;
   line-height: 1.5;
@@ -628,14 +630,14 @@ defineExpose({ exportPng })
 }
 
 .stance-round:hover {
-  border-color: var(--df-border-strong, #CBD5E1);
-  color: var(--df-text, #0F172A);
+  border-color: var(--df-border-strong, rgba(148, 163, 184, 0.4));
+  color: var(--df-text, #E5EDF7);
 }
 
 .stance-round.active {
-  border-color: #BFDBFE;
-  background: var(--df-primary-soft, #EFF6FF);
-  color: var(--df-primary, #2563EB);
+  border-color: var(--df-primary-border, rgba(56, 189, 248, 0.45));
+  background: var(--df-primary-soft, rgba(56, 189, 248, 0.14));
+  color: var(--df-primary-ink, #7DD3FC);
   font-weight: 600;
 }
 
@@ -646,6 +648,7 @@ defineExpose({ exportPng })
 
 .stance-chart {
   width: 100%;
+  background: transparent;
 }
 
 .stance-empty {
@@ -656,7 +659,7 @@ defineExpose({ exportPng })
   justify-content: center;
   margin: 0;
   padding: 0 24px;
-  color: var(--df-muted, #94A3B8);
+  color: var(--df-muted, #7C8CA3);
   font-size: 11.5px;
   line-height: 1.65;
   text-align: center;

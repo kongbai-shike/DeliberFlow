@@ -424,27 +424,29 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 .outcome-card {
   margin-bottom: 18px;
   padding: 16px 18px 15px;
-  border: 1px solid var(--df-border, #E2E8F0);
-  border-top: 3px solid var(--df-primary, #2563EB);
+  border: 1px solid var(--df-border, rgba(148, 163, 184, 0.2));
+  border-top: 3px solid var(--df-primary, #38BDF8);
   border-radius: 12px;
-  background: var(--df-surface, #FFFFFF);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  background:
+    linear-gradient(180deg, rgba(22, 32, 51, 0.55) 0%, rgba(11, 17, 32, 0.35) 44%, rgba(11, 17, 32, 0) 100%),
+    var(--df-surface, #111928);
+  box-shadow: var(--df-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
 .outcome-card.tone-go {
-  border-top-color: #059669;
+  border-top-color: #10B981;
 }
 
 .outcome-card.tone-hold {
-  border-top-color: #D97706;
+  border-top-color: #F59E0B;
 }
 
 .outcome-card.tone-stop {
-  border-top-color: #E11D48;
+  border-top-color: #F43F5E;
 }
 
 .outcome-card.tone-flat {
-  border-top-color: #94A3B8;
+  border-top-color: #64748B;
 }
 
 .outcome-header {
@@ -467,7 +469,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 }
 
 .outcome-kicker {
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -477,7 +479,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   display: inline-flex;
   align-items: center;
   padding: 3px 9px;
-  border: 1px solid var(--df-border, #E2E8F0);
+  border: 1px solid var(--df-border, rgba(148, 163, 184, 0.2));
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
@@ -486,38 +488,38 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 }
 
 .verdict-badge.tone-go {
-  color: #047857;
-  background: #ECFDF5;
-  border-color: #A7F3D0;
+  color: var(--df-success-ink, #34D399);
+  background: var(--df-success-soft, rgba(16, 185, 129, 0.12));
+  border-color: var(--df-success-border, rgba(16, 185, 129, 0.38));
 }
 
 .verdict-badge.tone-hold {
-  color: #B45309;
-  background: #FFFBEB;
-  border-color: #FDE68A;
+  color: var(--df-warning-ink, #FBBF24);
+  background: var(--df-warning-soft, rgba(245, 158, 11, 0.12));
+  border-color: var(--df-warning-border, rgba(245, 158, 11, 0.38));
 }
 
 .verdict-badge.tone-stop {
-  color: #BE123C;
-  background: #FFF1F2;
-  border-color: #FECDD3;
+  color: var(--df-danger-ink, #FB7185);
+  background: var(--df-danger-soft, rgba(244, 63, 94, 0.12));
+  border-color: var(--df-danger-border, rgba(244, 63, 94, 0.38));
 }
 
 .verdict-badge.tone-flat {
-  color: #475569;
-  background: #F8FAFC;
-  border-color: #E2E8F0;
+  color: var(--df-text-secondary, #A7B4C8);
+  background: var(--df-surface-subtle, #0B1120);
+  border-color: var(--df-border, rgba(148, 163, 184, 0.2));
 }
 
 .confidence-chip {
-  color: var(--df-muted, #94A3B8);
+  color: var(--df-muted, #7C8CA3);
   font-size: 10.5px;
   line-height: 1.5;
 }
 
 .outcome-headline {
   margin: 7px 0 0;
-  color: var(--df-text, #0F172A);
+  color: var(--df-text, #E5EDF7);
   font-size: 16px;
   font-weight: 700;
   line-height: 1.55;
@@ -531,37 +533,41 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   gap: 4px;
   min-width: 190px;
   padding: 10px 12px;
-  border: 1px solid #DBEAFE;
+  border: 1px solid var(--df-primary-border, rgba(56, 189, 248, 0.38));
   border-radius: 10px;
-  background: linear-gradient(135deg, #EFF6FF 0%, #FFFFFF 78%);
+  background:
+    linear-gradient(135deg, rgba(56, 189, 248, 0.14) 0%, rgba(11, 17, 32, 0.72) 78%),
+    var(--df-surface-subtle, #0B1120);
+  box-shadow: 0 0 22px rgba(56, 189, 248, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .winner-kicker {
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
 }
 
 .winner-name {
-  color: #1D4ED8;
+  color: var(--df-primary-ink, #7DD3FC);
   font-size: 14.5px;
   font-weight: 700;
   line-height: 1.45;
   overflow-wrap: anywhere;
+  text-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
 }
 
 .winner-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 10px;
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-size: 11px;
   line-height: 1.5;
 }
 
 .winner-meta b {
-  color: var(--df-text, #0F172A);
+  color: var(--df-text, #E5EDF7);
 }
 
 .outcome-grid {
@@ -584,13 +590,13 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 }
 
 .section-title {
-  color: var(--df-text, #0F172A);
+  color: var(--df-text, #E5EDF7);
   font-size: 12px;
   font-weight: 650;
 }
 
 .section-hint {
-  color: var(--df-muted, #94A3B8);
+  color: var(--df-muted, #7C8CA3);
   font-size: 10px;
   white-space: nowrap;
 }
@@ -613,15 +619,16 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   align-items: center;
   gap: 4px;
   min-width: 0;
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-size: 11.5px;
   line-height: 1.45;
 }
 
 .support-star {
   flex: 0 0 auto;
-  color: #F59E0B;
+  color: var(--df-amber, #F59E0B);
   font-size: 10px;
+  text-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
 }
 
 .support-text {
@@ -634,27 +641,29 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   height: 9px;
   overflow: hidden;
   border-radius: 999px;
-  background: #F1F5F9;
+  background: #1B2740;
+  box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.12);
 }
 
 .support-fill {
   height: 100%;
   border-radius: 999px;
-  background: #CBD5E1;
+  background: linear-gradient(90deg, #334155 0%, #64748B 100%);
   transition: width 0.3s ease;
 }
 
 .support-row.winner .support-name {
-  color: var(--df-text, #0F172A);
+  color: var(--df-text, #E5EDF7);
   font-weight: 650;
 }
 
 .support-row.winner .support-fill {
-  background: linear-gradient(90deg, #2563EB 0%, #60A5FA 100%);
+  background: linear-gradient(90deg, var(--df-primary-strong, #3B82F6) 0%, var(--df-primary, #38BDF8) 100%);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
 }
 
 .support-value {
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-family: var(--df-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
@@ -663,7 +672,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 }
 
 .support-row.winner .support-value {
-  color: var(--df-primary, #2563EB);
+  color: var(--df-primary-ink, #7DD3FC);
   font-weight: 700;
 }
 
@@ -679,19 +688,19 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   gap: 2px;
   min-width: 0;
   padding: 7px 9px;
-  border: 1px solid #EEF2F7;
+  border: 1px solid var(--df-border, rgba(148, 163, 184, 0.2));
   border-radius: 8px;
-  background: var(--df-bg, #F8FAFC);
+  background: var(--df-surface-subtle, #0B1120);
 }
 
 .metric-label {
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-size: 10.5px;
   line-height: 1.4;
 }
 
 .metric-value {
-  color: var(--df-text, #0F172A);
+  color: var(--df-text, #E5EDF7);
   font-family: var(--df-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 14px;
   font-weight: 700;
@@ -701,7 +710,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 
 .metric-sub {
   overflow: hidden;
-  color: var(--df-muted, #94A3B8);
+  color: var(--df-muted, #7C8CA3);
   font-size: 9.5px;
   line-height: 1.45;
   text-overflow: ellipsis;
@@ -711,9 +720,9 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 .outcome-empty {
   margin: 0;
   padding: 14px 10px;
-  border: 1px dashed var(--df-border, #E2E8F0);
+  border: 1px dashed var(--df-border, rgba(148, 163, 184, 0.2));
   border-radius: 8px;
-  color: var(--df-muted, #94A3B8);
+  color: var(--df-muted, #7C8CA3);
   font-size: 11.5px;
   line-height: 1.6;
   text-align: center;
@@ -725,7 +734,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   gap: 7px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px dashed var(--df-border, #E2E8F0);
+  border-top: 1px dashed var(--df-border, rgba(148, 163, 184, 0.2));
 }
 
 .role-line {
@@ -750,15 +759,15 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 }
 
 .role-key.support {
-  color: #047857;
+  color: var(--df-success-ink, #34D399);
 }
 
 .role-key.dissent {
-  color: #B45309;
+  color: var(--df-danger-ink, #FB7185);
 }
 
 .role-key.neutral {
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
 }
 
 .role-chips {
@@ -774,7 +783,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   gap: 4px;
   max-width: 100%;
   padding: 2px 8px;
-  border: 1px solid var(--df-border, #E2E8F0);
+  border: 1px solid var(--df-border, rgba(148, 163, 184, 0.2));
   border-radius: 999px;
   font-size: 10.5px;
   line-height: 1.55;
@@ -782,20 +791,20 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 }
 
 .role-chip.support {
-  border-color: #A7F3D0;
-  background: #ECFDF5;
-  color: #065F46;
+  border-color: var(--df-success-border, rgba(16, 185, 129, 0.38));
+  background: var(--df-success-soft, rgba(16, 185, 129, 0.12));
+  color: var(--df-success-ink, #34D399);
 }
 
 .role-chip.dissent {
-  border-color: #FED7AA;
-  background: #FFF7ED;
-  color: #9A3412;
+  border-color: var(--df-danger-border, rgba(244, 63, 94, 0.38));
+  background: var(--df-danger-soft, rgba(244, 63, 94, 0.12));
+  color: var(--df-danger-ink, #FB7185);
 }
 
 .role-chip.neutral {
-  background: var(--df-bg, #F8FAFC);
-  color: var(--df-text-secondary, #475569);
+  background: var(--df-surface-subtle, #0B1120);
+  color: var(--df-text-secondary, #A7B4C8);
 }
 
 .role-dot {
@@ -808,7 +817,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 .role-position {
   overflow: hidden;
   max-width: 150px;
-  color: #B45309;
+  color: var(--df-danger-ink, #FB7185);
   font-size: 9.5px;
   font-style: normal;
   text-overflow: ellipsis;
@@ -816,7 +825,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 
 .role-none {
   padding-top: 2px;
-  color: var(--df-muted, #94A3B8);
+  color: var(--df-muted, #7C8CA3);
   font-size: 10.5px;
 }
 
@@ -826,25 +835,25 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
   gap: 10px;
   margin-top: 14px;
   padding-top: 12px;
-  border-top: 1px dashed var(--df-border, #E2E8F0);
+  border-top: 1px dashed var(--df-border, rgba(148, 163, 184, 0.2));
 }
 
 .note-box {
   padding: 8px 11px;
-  border: 1px solid var(--df-border, #E2E8F0);
-  border-left: 2px solid #F59E0B;
+  border: 1px solid var(--df-border, rgba(148, 163, 184, 0.2));
+  border-left: 2px solid var(--df-amber, #F59E0B);
   border-radius: 8px;
-  background: #FFFDF7;
+  background: rgba(245, 158, 11, 0.06);
 }
 
 .note-box.overturn {
-  border-left-color: #E11D48;
-  background: #FFF9FA;
+  border-left-color: var(--df-crimson, #F43F5E);
+  background: rgba(244, 63, 94, 0.06);
 }
 
 .note-title {
   margin-bottom: 4px;
-  color: var(--df-text, #0F172A);
+  color: var(--df-text, #E5EDF7);
   font-size: 11px;
   font-weight: 650;
 }
@@ -852,7 +861,7 @@ const undecided = computed(() => roleDetails.value.filter((row) => !row.position
 .note-list {
   margin: 0;
   padding-left: 16px;
-  color: var(--df-text-secondary, #475569);
+  color: var(--df-text-secondary, #A7B4C8);
   font-size: 11px;
   line-height: 1.65;
 }

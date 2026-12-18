@@ -1463,9 +1463,9 @@ function startMeeting() {
 .draft-hint {
   font-size: 10.5px;
   line-height: 1.4;
-  color: #047857;
-  background: #ECFDF5;
-  border: 1px solid #A7F3D0;
+  color: var(--df-success-ink);
+  background: var(--df-success-soft);
+  border: 1px solid var(--df-success-border);
   border-radius: 999px;
   padding: 2px 8px;
   white-space: nowrap;
@@ -1476,7 +1476,7 @@ function startMeeting() {
   padding: 0 10px;
   border: 1px solid var(--df-border-strong);
   border-radius: 7px;
-  background: var(--df-surface);
+  background: var(--df-surface-subtle);
   color: var(--df-text-secondary);
   font-family: var(--df-font);
   font-size: 11px;
@@ -1485,9 +1485,9 @@ function startMeeting() {
   transition: border-color 0.15s, color 0.15s, background 0.15s;
 }
 .reset-btn:hover {
-  border-color: #FCA5A5;
-  color: #B91C1C;
-  background: #FEF2F2;
+  border-color: var(--df-danger-border);
+  color: var(--df-danger-ink);
+  background: var(--df-danger-soft);
 }
 .page-eyebrow {
   font-size: 11px;
@@ -1554,22 +1554,24 @@ function startMeeting() {
 
 /* ---------- L1 核心论题 Hero 区 ---------- */
 .hero {
-  border: 1px solid #BFDBFE;
+  border: 1px solid var(--df-primary-border);
   border-radius: 12px;
-  background: linear-gradient(180deg, #F5F9FF 0%, #FFFFFF 78%);
+  background:
+    linear-gradient(180deg, rgba(56, 189, 248, 0.08) 0%, rgba(11, 17, 32, 0.4) 42%, rgba(11, 17, 32, 0.85) 100%),
+    var(--df-glass-strong);
   padding: 13px 14px 12px;
   margin-bottom: 16px;
-  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.05);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 0 24px rgba(56, 189, 248, 0.06);
 }
 .hero-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 8px; }
 .hero-label { font-size: 14px; font-weight: 700; color: var(--df-text); line-height: 1.3; }
 .hero-req {
   flex: none;
   padding: 0 7px;
-  border: 1px solid #BFDBFE;
+  border: 1px solid var(--df-primary-border);
   border-radius: 999px;
   background: var(--df-primary-soft);
-  color: #1D4ED8;
+  color: var(--df-primary-ink);
   font-size: 10px;
   font-weight: 500;
   line-height: 17px;
@@ -1577,15 +1579,16 @@ function startMeeting() {
 .hero-note { margin-left: auto; font-size: 10.5px; line-height: 1.4; color: var(--df-text-muted); }
 .hero-input :deep(.el-textarea__inner) {
   padding: 9px 11px;
-  border-color: #C7DBFB;
-  background: var(--df-surface);
+  border-color: rgba(56, 189, 248, 0.3);
+  background: var(--df-surface-subtle);
   font-size: 14.5px;
   line-height: 1.65;
   resize: vertical;
 }
 .hero-input :deep(.el-textarea__inner:focus) {
   border-color: var(--df-primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.11);
+  background: var(--df-surface);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14);
 }
 
 .hero-actions { display: flex; align-items: flex-end; gap: 12px; margin-top: 9px; flex-wrap: wrap; }
@@ -1617,21 +1620,27 @@ function startMeeting() {
   gap: 6px;
   height: 36px;
   padding: 0 18px;
-  border: 0;
+  border: 1px solid rgba(56, 189, 248, 0.75);
   border-radius: 8px;
-  background: var(--df-primary);
-  color: #fff;
+  background: linear-gradient(135deg, var(--df-primary) 0%, var(--df-primary-strong) 100%);
+  color: var(--df-text-inverse);
   font-family: var(--df-font);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
   cursor: pointer;
-  box-shadow: 0 3px 8px rgba(37, 99, 235, 0.22);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35), 0 0 14px rgba(56, 189, 248, 0.22);
   transition: background 0.15s ease, box-shadow 0.15s ease;
 }
-.expand-primary:hover:not(:disabled) { background: #1D4ED8; box-shadow: 0 4px 10px rgba(37, 99, 235, 0.28); }
-.expand-primary:disabled { background: #93C5FD; box-shadow: none; cursor: not-allowed; }
+.expand-primary:hover:not(:disabled) { background: linear-gradient(135deg, #7DD3FC 0%, #60A5FA 100%); box-shadow: 0 4px 14px rgba(56, 189, 248, 0.34); }
+.expand-primary:disabled {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.2);
+  color: rgba(224, 242, 254, 0.55);
+  box-shadow: none;
+  cursor: not-allowed;
+}
 
 .btn-spinner {
   width: 11px;
@@ -1654,19 +1663,19 @@ function startMeeting() {
   border-radius: 8px;
   background: var(--df-surface-subtle);
 }
-.result-bar.tone-ok { border-color: #A7F3D0; background: #ECFDF5; }
-.result-bar.tone-warn { border-color: #FDE68A; background: #FFFBEB; }
+.result-bar.tone-ok { border-color: var(--df-success-border); background: var(--df-success-soft); }
+.result-bar.tone-warn { border-color: var(--df-warning-border); background: var(--df-warning-soft); }
 .result-bar.tone-error {
-  border-color: #F87171;
-  border-left: 3px solid #DC2626;
-  background: #FEF2F2;
-  box-shadow: 0 2px 8px rgba(220, 38, 38, 0.08);
+  border-color: var(--df-danger-border);
+  border-left: 3px solid var(--df-crimson);
+  background: var(--df-danger-soft);
+  box-shadow: 0 2px 8px rgba(244, 63, 94, 0.12);
 }
 .result-main { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .result-status { font-size: 11.5px; font-weight: 600; color: var(--df-text); display: inline-flex; align-items: center; gap: 5px; }
-.tone-ok .result-status { color: #047857; }
-.tone-warn .result-status { color: #B45309; }
-.tone-error .result-status { color: #B91C1C; }
+.tone-ok .result-status { color: var(--df-success-ink); }
+.tone-warn .result-status { color: var(--df-warning-ink); }
+.tone-error .result-status { color: var(--df-danger-ink); }
 .tone-error .result-status::before {
   content: '!';
   display: inline-flex;
@@ -1675,20 +1684,20 @@ function startMeeting() {
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #DC2626;
-  color: #FFFFFF;
+  background: var(--df-crimson);
+  color: #FFF1F2;
   font-size: 10.5px;
   font-weight: 800;
   line-height: 1;
   flex: none;
 }
-.tone-error .result-note { color: #991B1B; }
+.tone-error .result-note { color: #FECDD3; }
 .result-stats { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--df-text-secondary); }
 .result-stats b { margin-left: 1px; font-family: var(--df-mono); font-weight: 600; color: var(--df-text); }
 .result-note { margin: 0; font-size: 11px; line-height: 1.55; color: var(--df-text-secondary); }
 
 /* ---------- L2 / L3 分区 ---------- */
-.setup-section { padding-top: 14px; margin-top: 14px; border-top: 1px solid #EEF2F7; }
+.setup-section { padding-top: 14px; margin-top: 14px; border-top: 1px solid var(--df-border); }
 .section-head {
   display: flex;
   align-items: flex-start;
@@ -1713,9 +1722,9 @@ function startMeeting() {
   gap: 5px;
   height: 26px;
   padding: 0 9px;
-  border: 1px solid var(--df-border);
+  border: 1px solid var(--df-border-strong);
   border-radius: 7px;
-  background: var(--df-surface);
+  background: var(--df-surface-subtle);
   color: var(--df-text-secondary);
   font-family: var(--df-font);
   font-size: 10.5px;
@@ -1723,7 +1732,7 @@ function startMeeting() {
   cursor: pointer;
   white-space: nowrap;
 }
-.local-role-btn:hover { border-color: var(--df-primary); color: var(--df-primary); }
+.local-role-btn:hover { border-color: var(--df-primary); color: var(--df-primary-ink); background: var(--df-primary-soft); }
 .mini-count {
   display: inline-flex;
   align-items: center;
@@ -1733,7 +1742,7 @@ function startMeeting() {
   padding: 0 4px;
   border-radius: 999px;
   background: var(--df-primary-soft);
-  color: #1D4ED8;
+  color: var(--df-primary-ink);
   font-family: var(--df-mono);
   font-size: 9.5px;
   line-height: 1;
@@ -1741,9 +1750,9 @@ function startMeeting() {
 .favorites-panel {
   margin: 0 0 9px;
   padding: 8px 10px;
-  border: 1px dashed #BFDBFE;
+  border: 1px dashed var(--df-primary-border);
   border-radius: 8px;
-  background: #F8FBFF;
+  background: rgba(56, 189, 248, 0.05);
 }
 .favorites-empty { font-size: 10.5px; line-height: 1.55; color: var(--df-text-muted); }
 .favorite-list { display: flex; flex-direction: column; gap: 5px; }
@@ -1807,6 +1816,7 @@ function startMeeting() {
   background: var(--df-surface-subtle);
   padding: 7px 10px 8px;
   min-width: 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 .participant-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; min-width: 0; }
 .role-card-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--df-text-muted)); flex: none; }
@@ -1823,16 +1833,16 @@ function startMeeting() {
   background: transparent;
   box-shadow: 0 0 0 1px transparent inset;
 }
-.participant-name-input :deep(.el-input__wrapper:hover) { background: var(--df-surface); box-shadow: 0 0 0 1px var(--df-border) inset; }
+.participant-name-input :deep(.el-input__wrapper:hover) { background: var(--df-surface); box-shadow: 0 0 0 1px var(--df-border-strong) inset; }
 .participant-name-input :deep(.el-input__wrapper.is-focus) { background: var(--df-surface); box-shadow: 0 0 0 1px var(--df-primary) inset; }
 .participant-name-input :deep(.el-input__inner) { font-size: 12.5px; font-weight: 700; color: var(--df-text); }
 .ai-badge {
   flex: none;
   padding: 0 6px;
-  border: 1px solid #BFDBFE;
+  border: 1px solid var(--df-primary-border);
   border-radius: 999px;
   background: var(--df-primary-soft);
-  color: #1D4ED8;
+  color: var(--df-primary-ink);
   font-size: 10px;
   font-weight: 500;
   line-height: 17px;
@@ -1860,8 +1870,8 @@ function startMeeting() {
   padding: 2px 0;
   white-space: nowrap;
 }
-.fav-btn:hover { color: #B45309; text-decoration: underline; }
-.fav-btn.on { color: #B45309; }
+.fav-btn:hover { color: var(--df-warning-ink); text-decoration: underline; }
+.fav-btn.on { color: var(--df-warning-ink); }
 
 .stance-line {
   display: flex;
@@ -1869,18 +1879,18 @@ function startMeeting() {
   gap: 8px;
   margin-bottom: 6px;
   padding: 4px 8px;
-  border: 1px solid #DBEAFE;
+  border: 1px solid var(--df-primary-border);
   border-radius: 7px;
-  background: var(--df-primary-soft);
+  background: rgba(56, 189, 248, 0.06);
 }
-.stance-label { flex: none; font-size: 10.5px; font-weight: 600; color: #1D4ED8; white-space: nowrap; }
+.stance-label { flex: none; font-size: 10.5px; font-weight: 600; color: var(--df-primary-ink); white-space: nowrap; }
 .stance-line :deep(.el-input__wrapper) {
   padding: 1px 8px;
-  background: #fff;
-  box-shadow: 0 0 0 1px #BFDBFE inset;
+  background: var(--df-surface-subtle);
+  box-shadow: 0 0 0 1px var(--df-primary-border) inset;
 }
 .stance-line :deep(.el-input__wrapper.is-focus) { box-shadow: 0 0 0 1px var(--df-primary) inset; }
-.stance-line :deep(.el-input__inner) { font-size: 11.5px; color: #1E3A8A; }
+.stance-line :deep(.el-input__inner) { font-size: 11.5px; color: var(--df-text); }
 
 .participant-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
 .mini-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -1927,7 +1937,7 @@ function startMeeting() {
   gap: 6px;
   align-items: start;
   padding: 4px 6px;
-  border: 1px solid #EEF2F7;
+  border: 1px solid var(--df-border);
   border-radius: 7px;
   background: var(--df-surface-subtle);
 }
@@ -1937,7 +1947,7 @@ function startMeeting() {
   gap: 6px;
   align-items: start;
   padding: 4px 6px;
-  border: 1px solid #EEF2F7;
+  border: 1px solid var(--df-border);
   border-radius: 7px;
   background: var(--df-surface-subtle);
 }
@@ -1949,7 +1959,7 @@ function startMeeting() {
   height: 18px;
   border-radius: 50%;
   background: var(--df-primary-soft);
-  color: #1D4ED8;
+  color: var(--df-primary-ink);
   font-family: var(--df-mono);
   font-size: 9.5px;
   font-weight: 600;
@@ -1959,7 +1969,7 @@ function startMeeting() {
 .arg-row :deep(.el-input__wrapper),
 .boundary-row :deep(.el-input__wrapper) {
   padding: 1px 7px;
-  background: #fff;
+  background: var(--df-surface-subtle);
   box-shadow: 0 0 0 1px var(--df-border) inset;
 }
 .arg-row :deep(.el-input__inner),
@@ -1970,7 +1980,7 @@ function startMeeting() {
 .boundary-row :deep(.el-textarea__inner) {
   padding: 4px 7px;
   border-radius: 6px;
-  background: #fff;
+  background: var(--df-surface-subtle);
   box-shadow: 0 0 0 1px var(--df-border) inset;
   font-family: var(--df-font);
   font-size: 11.5px;
@@ -1995,7 +2005,7 @@ function startMeeting() {
 .empty-inline { margin: 6px 0 0; font-size: 11px; color: var(--df-text-muted); }
 
 /* ---------- L3 高级评估与立场设置（折叠） ---------- */
-.advanced-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid #EEF2F7; }
+.advanced-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--df-border); }
 .advanced-toggle {
   width: 100%;
   display: flex;
@@ -2040,9 +2050,11 @@ function startMeeting() {
 
 .launch-card {
   padding: 13px 15px;
-  border-color: #BFDBFE;
-  background: linear-gradient(180deg, #F8FBFF 0%, #FFFFFF 82%);
-  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.07);
+  border-color: var(--df-primary-border);
+  background:
+    linear-gradient(180deg, rgba(56, 189, 248, 0.07) 0%, rgba(11, 17, 32, 0.5) 46%, rgba(11, 17, 32, 0.9) 100%),
+    var(--df-glass-strong);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 0 26px rgba(56, 189, 248, 0.07);
 }
 .launch-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .launch-eyebrow { font-family: var(--df-mono); font-size: 10px; font-weight: 600; letter-spacing: 0.05em; color: var(--df-primary); }
@@ -2054,31 +2066,37 @@ function startMeeting() {
   gap: 8px;
   width: 100%;
   height: 50px;
-  border: 0;
+  border: 1px solid rgba(56, 189, 248, 0.75);
   border-radius: 9px;
-  background: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
-  color: #fff;
+  background: linear-gradient(135deg, var(--df-primary) 0%, var(--df-primary-strong) 100%);
+  color: var(--df-text-inverse);
   font-family: var(--df-font);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.02em;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.26);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4), 0 0 22px rgba(56, 189, 248, 0.28);
   transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
-.launch-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 15px rgba(37, 99, 235, 0.32); }
+.launch-btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 18px rgba(56, 189, 248, 0.38); }
 .launch-btn:active:not(:disabled) { transform: translateY(0); }
-.launch-btn:disabled { background: #93C5FD; box-shadow: none; cursor: not-allowed; }
+.launch-btn:disabled {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.2);
+  color: rgba(224, 242, 254, 0.55);
+  box-shadow: none;
+  cursor: not-allowed;
+}
 .launch-arrow { font-family: var(--df-mono); font-weight: 400; font-size: 16px; }
 .launch-note { margin: 7px 0 0; text-align: center; font-size: 11px; line-height: 1.5; color: var(--df-text-muted); }
 .launch-note.warning { color: var(--df-warning); }
 .launch-calib { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 7px; }
 .launch-calib-item {
   padding: 1px 8px;
-  border: 1px solid #DBEAFE;
+  border: 1px solid var(--df-primary-border);
   border-radius: 999px;
   background: var(--df-primary-soft);
-  color: #1D4ED8;
+  color: var(--df-primary-ink);
   font-size: 10px;
   line-height: 17px;
 }
@@ -2103,7 +2121,7 @@ function startMeeting() {
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 .mode-card:hover { border-color: var(--df-border-strong); }
-.mode-card.active { border-color: #BFDBFE; background: var(--df-primary-soft); box-shadow: inset 0 0 0 1px #BFDBFE; }
+.mode-card.active { border-color: var(--df-primary-border); background: var(--df-primary-soft); box-shadow: inset 0 0 0 1px var(--df-primary-border); }
 .mode-card input { margin-top: 2px; accent-color: var(--df-primary); flex: none; }
 .mode-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .mode-label { font-size: 11.5px; font-weight: 600; color: var(--df-text); line-height: 1.4; }

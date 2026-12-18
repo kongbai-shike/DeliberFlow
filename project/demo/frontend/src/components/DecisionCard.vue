@@ -129,10 +129,10 @@ const overturn = computed(() => (Array.isArray(decision.value?.overturn) ? decis
   display: inline-flex;
   align-items: center;
 }
-.tone-success { background: var(--df-success-soft); color: #047857; border: 1px solid #A7F3D0; }
-.tone-warning { background: var(--df-warning-soft); color: #B45309; border: 1px solid #FDE68A; }
-.tone-danger { background: var(--df-danger-soft); color: #BE123C; border: 1px solid #FECDD3; }
-.tone-info { background: var(--df-primary-soft); color: #1D4ED8; border: 1px solid #BFDBFE; }
+.tone-success { background: var(--df-success-soft); color: var(--df-success-ink); border: 1px solid var(--df-success-border); }
+.tone-warning { background: var(--df-warning-soft); color: var(--df-warning-ink); border: 1px solid var(--df-warning-border); }
+.tone-danger { background: var(--df-danger-soft); color: var(--df-danger-ink); border: 1px solid var(--df-danger-border); }
+.tone-info { background: var(--df-primary-soft); color: var(--df-primary-ink); border: 1px solid var(--df-primary-border); }
 .tone-muted { background: var(--df-surface-subtle); color: var(--df-text-secondary); border: 1px solid var(--df-border); }
 
 .decision-body { padding: 12px 14px 14px; }
@@ -173,8 +173,8 @@ const overturn = computed(() => (Array.isArray(decision.value?.overturn) ? decis
   padding: 7px 10px;
   border-radius: 7px;
   background: var(--df-warning-soft);
-  border: 1px solid #FDE68A;
-  color: #92400E;
+  border: 1px solid var(--df-warning-border);
+  color: var(--df-warning-ink);
   font-size: 11.5px;
   line-height: 1.6;
 }
@@ -183,13 +183,13 @@ const overturn = computed(() => (Array.isArray(decision.value?.overturn) ? decis
   margin-bottom: 10px;
   padding: 8px 10px;
   border: 1px solid var(--df-border);
-  border-left: 2px solid #F59E0B;
+  border-left: 2px solid var(--df-amber);
   border-radius: 8px;
-  background: #FFFDF7;
+  background: rgba(245, 158, 11, 0.06);
 }
 .decision-note.overturn {
-  border-left-color: #E11D48;
-  background: #FFF9FA;
+  border-left-color: var(--df-crimson);
+  background: rgba(244, 63, 94, 0.06);
 }
 .decision-note-title {
   margin-bottom: 4px;
@@ -230,7 +230,7 @@ const overturn = computed(() => (Array.isArray(decision.value?.overturn) ? decis
   padding: 0 8px;
   border-radius: 999px;
   border: 1px solid var(--df-border-strong);
-  background: #fff;
+  background: var(--df-surface-subtle);
   color: var(--df-text-secondary);
   font-size: 10.5px;
   font-family: var(--df-mono);
@@ -240,7 +240,7 @@ const overturn = computed(() => (Array.isArray(decision.value?.overturn) ? decis
 .jump-btn:hover {
   border-color: var(--df-pulse-border);
   background: var(--df-pulse);
-  color: #92400E;
+  color: var(--df-warning-ink);
 }
 
 .dissent-objection {

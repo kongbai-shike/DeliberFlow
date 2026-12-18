@@ -20,12 +20,12 @@ let chart = null
 let resizeObserver = null
 
 const COLORS = {
-  combined: '#2563EB',
-  distribution: '#0D9488',
-  judge: '#D97706',
-  movement: '#7C3AED',
-  threshold: '#059669',
-  reached: '#059669',
+  combined: '#38BDF8',
+  distribution: '#10B981',
+  judge: '#F59E0B',
+  movement: '#A855F7',
+  threshold: '#10B981',
+  reached: '#10B981',
 }
 
 const STATUS_LABELS = {
@@ -92,7 +92,7 @@ function ensureChart() {
 function tooltipDelta(current, previous) {
   if (current === null || current === undefined || previous === null || previous === undefined) return ''
   const diff = current - previous
-  const color = diff >= 0 ? '#059669' : '#E11D48'
+  const color = diff >= 0 ? '#34D399' : '#FB7185'
   return `<span style="margin-left:5px;color:${color};font-weight:600">${diff >= 0 ? '+' : ''}${diff.toFixed(3)}</span>`
 }
 
@@ -114,8 +114,8 @@ function buildTooltip(pointsList) {
       `${tooltipDot(COLORS.judge)}裁判共识 <b>${formatValue(point.judge)}</b>${tooltipDelta(point.judge, previous?.judge)}`,
       `${tooltipDot(COLORS.movement)}观点位移 <b>${formatValue(point.movement)}</b>${tooltipDelta(point.movement, previous?.movement)}`,
     ]
-    return `<div style="min-width:184px;font-size:11.5px;line-height:1.75;color:#334155">
-      <div style="font-weight:700;color:#0F172A;margin-bottom:4px">${header}</div>
+    return `<div style="min-width:184px;font-size:11.5px;line-height:1.75;color:#C7D2E0">
+      <div style="font-weight:700;color:#E5EDF7;margin-bottom:4px">${header}</div>
       ${rows.join('<br/>')}
     </div>`
   }
@@ -142,12 +142,13 @@ function render() {
     tooltip: {
       trigger: 'axis',
       confine: true,
-      backgroundColor: 'rgba(255,255,255,0.97)',
-      borderColor: '#E2E8F0',
+      backgroundColor: '#0B1120',
+      borderColor: 'rgba(148, 163, 184, 0.3)',
       borderWidth: 1,
       padding: [9, 11],
-      textStyle: { color: '#334155', fontSize: 11.5 },
-      axisPointer: { type: 'line', lineStyle: { color: '#CBD5E1', type: 'dashed', width: 1 } },
+      textStyle: { color: '#E5EDF7', fontSize: 11.5 },
+      extraCssText: 'box-shadow: 0 10px 28px rgba(0,0,0,0.55); border-radius: 8px;',
+      axisPointer: { type: 'line', lineStyle: { color: '#475569', type: 'dashed', width: 1 } },
       formatter: buildTooltip(data),
     },
     legend: {
@@ -160,16 +161,16 @@ function render() {
       itemWidth: 13,
       itemHeight: 6,
       itemGap: 13,
-      textStyle: { color: '#475569', fontSize: 10.5 },
-      inactiveColor: '#CBD5E1',
-      inactiveBorderColor: '#CBD5E1',
+      textStyle: { color: '#94A3B8', fontSize: 10.5 },
+      inactiveColor: '#475569',
+      inactiveBorderColor: '#475569',
     },
     grid: { left: 40, right: 46, top: 46, bottom: 28, containLabel: false },
     xAxis: {
       type: 'category',
       boundaryGap: true,
       data: labels,
-      axisLine: { lineStyle: { color: '#E2E8F0' } },
+      axisLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.28)' } },
       axisTick: { show: false },
       axisLabel: { color: '#64748B', fontSize: 10, margin: 10, hideOverlap: true },
     },
@@ -181,8 +182,8 @@ function render() {
         interval: 0.2,
         axisLine: { show: false },
         axisTick: { show: false },
-        splitLine: { lineStyle: { color: '#F1F5F9' } },
-        axisLabel: { color: '#94A3B8', fontSize: 9.5, formatter: (v) => v.toFixed(1) },
+        splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.12)' } },
+        axisLabel: { color: '#64748B', fontSize: 9.5, formatter: (v) => v.toFixed(1) },
       },
       {
         type: 'value',
@@ -216,10 +217,12 @@ function render() {
             position: 'insideStartTop',
             distance: 5,
             formatter: `阈值 ${threshold.toFixed(2)}`,
-            color: '#047857',
+            color: '#6EE7B7',
             fontSize: 9.5,
             fontWeight: 600,
-            backgroundColor: 'rgba(236, 253, 245, 0.9)',
+            backgroundColor: 'rgba(16, 185, 129, 0.16)',
+            borderColor: 'rgba(16, 185, 129, 0.38)',
+            borderWidth: 1,
             borderRadius: 3,
             padding: [2, 4],
           },
@@ -227,13 +230,13 @@ function render() {
         },
         markArea: {
           silent: true,
-          itemStyle: { color: 'rgba(5, 150, 105, 0.07)' },
+          itemStyle: { color: 'rgba(16, 185, 129, 0.09)' },
           label: {
             show: true,
             position: 'insideTopLeft',
             distance: 5,
             formatter: '达标收敛区',
-            color: '#059669',
+            color: '#34D399',
             fontSize: 9.5,
           },
           data: [[{ yAxis: threshold }, { yAxis: 1 }]],
@@ -246,8 +249,8 @@ function render() {
         data: data.map((p) => p.movement),
         barMaxWidth: 14,
         z: 2,
-        itemStyle: { color: 'rgba(124, 58, 237, 0.16)', borderRadius: [3, 3, 0, 0] },
-        emphasis: { itemStyle: { color: 'rgba(124, 58, 237, 0.30)' } },
+        itemStyle: { color: 'rgba(168, 85, 247, 0.32)', borderRadius: [3, 3, 0, 0] },
+        emphasis: { itemStyle: { color: 'rgba(168, 85, 247, 0.55)' } },
         animationDuration: 300,
       },
       {
@@ -262,7 +265,7 @@ function render() {
         connectNulls: false,
         z: 3,
         lineStyle: { width: 1.8, color: COLORS.distribution, type: [5, 4] },
-        itemStyle: { color: COLORS.distribution, borderColor: '#FFFFFF', borderWidth: 1 },
+        itemStyle: { color: COLORS.distribution, borderColor: '#0B1120', borderWidth: 1 },
         emphasis: { focus: 'series' },
       },
       {
@@ -277,7 +280,7 @@ function render() {
         connectNulls: false,
         z: 3,
         lineStyle: { width: 1.8, color: COLORS.judge, type: [6, 3, 2, 3] },
-        itemStyle: { color: COLORS.judge, borderColor: '#FFFFFF', borderWidth: 1 },
+        itemStyle: { color: COLORS.judge, borderColor: '#0B1120', borderWidth: 1 },
         emphasis: { focus: 'series' },
       },
       {
@@ -288,8 +291,8 @@ function render() {
           value: p.consensus,
           symbolSize: !many ? 12 : (reachedFlags[idx] ? 9 : 6),
           itemStyle: reachedFlags[idx]
-            ? { color: COLORS.reached, borderColor: '#FFFFFF', borderWidth: 2 }
-            : { color: COLORS.combined, borderColor: '#FFFFFF', borderWidth: 1.5 },
+            ? { color: COLORS.reached, borderColor: '#0B1120', borderWidth: 2 }
+            : { color: COLORS.combined, borderColor: '#0B1120', borderWidth: 1.5 },
         })),
         smooth: many ? 0.28 : false,
         symbol: 'circle',
@@ -299,8 +302,8 @@ function render() {
         lineStyle: { width: 2.5, color: COLORS.combined },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: 'rgba(37, 99, 235, 0.17)' },
-            { offset: 1, color: 'rgba(37, 99, 235, 0.01)' },
+            { offset: 0, color: 'rgba(56, 189, 248, 0.28)' },
+            { offset: 1, color: 'rgba(56, 189, 248, 0.02)' },
           ]),
         },
         endLabel: {
@@ -321,7 +324,7 @@ function render() {
 function exportPng(filename = '共识走势.png') {
   const instance = ensureChart()
   if (!instance) return
-  const url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' })
+  const url = instance.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#070B14' })
   const link = document.createElement('a')
   link.href = url
   link.download = filename
@@ -355,6 +358,7 @@ defineExpose({ exportPng })
 
 .chart-box {
   width: 100%;
+  background: transparent;
 }
 
 .chart-empty {
@@ -364,7 +368,7 @@ defineExpose({ exportPng })
   align-items: center;
   justify-content: center;
   margin: 0;
-  color: var(--df-muted, #94A3B8);
+  color: var(--df-muted, #7C8CA3);
   font-size: 12px;
   pointer-events: none;
 }

@@ -168,7 +168,11 @@ async function copyId() {
   position: relative;
   padding: 12px 14px 10px 16px;
   margin-bottom: 10px;
-  border-left: 3px solid var(--role-color, #CBD5E1);
+  border-left: 3px solid var(--role-color, #38BDF8);
+  background:
+    linear-gradient(180deg, rgba(22, 32, 51, 0.55) 0%, rgba(17, 25, 40, 0.92) 100%),
+    var(--df-surface);
+  box-shadow: var(--df-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
 .speech-head {
@@ -201,8 +205,13 @@ async function copyId() {
   line-height: 18px;
   padding: 0 6px;
   cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
 }
-.speech-id:hover { border-color: var(--df-primary); color: var(--df-primary); }
+.speech-id:hover {
+  border-color: var(--df-primary-border);
+  background: var(--df-primary-soft);
+  color: var(--df-primary-ink);
+}
 
 .conf-tag { font-size: 10.5px; height: 20px; }
 
@@ -262,7 +271,7 @@ async function copyId() {
   padding: 0 7px;
   border: 1px solid;
   border-radius: 999px;
-  background: #fff;
+  background: rgba(11, 17, 32, 0.72);
   font-size: 11px;
 }
 .capsule-chip b { font-size: 10.5px; }
@@ -271,8 +280,8 @@ async function copyId() {
 .move-down { color: var(--df-danger); }
 .capsule-warn {
   font-size: 10.5px;
-  color: var(--df-warning);
-  border: 1px solid #FDE68A;
+  color: var(--df-warning-ink);
+  border: 1px solid var(--df-warning-border);
   background: var(--df-warning-soft);
   border-radius: 999px;
   padding: 0 6px;
